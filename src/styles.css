@@ -2132,9 +2132,5 @@ body.presenting .tour {
 .motion-layer.paused * {
   animation-play-state: paused !important;
 }
-
-@media (prefers-reduced-motion: reduce) {
-  .motion-layer * {
-    animation: none !important;
-  }
-}
+/* Kein prefers-reduced-motion: Der Hintergrund ist im Dokument ausdrücklich gewählt,
+   und viele Windows-Rechner haben Animationseffekte nur aus Leistungsgründen aus. */
