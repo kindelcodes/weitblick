@@ -18,8 +18,8 @@ function rgb(hex) {
 
 const KEYFRAMES = `
 @keyframes mo-sterne-funkeln {
-  0%, 100% { opacity: var(--mo-sterne-lo); transform: scale(0.7); }
-  50% { opacity: 1; transform: scale(1.15); }
+  0%, 100% { opacity: var(--mo-sterne-lo); transform: scale(0.45); }
+  50% { opacity: 1; transform: scale(1.5); }
 }
 @keyframes mo-sterne-schnuppe {
   0%, 92% { opacity: 0; transform: rotate(18deg) translateX(0); }
@@ -38,6 +38,8 @@ export default {
     // Hell: Textfarbe wie feiner Staub; dunkel: fast weiß, damit es nach Sternen aussieht.
     const [r, g, b] = dark ? [245, 245, 250] : rgb(theme?.text);
     const alpha = (dark ? 0.35 + 0.5 * s : 0.12 + 0.28 * s);
+    const twAlpha = dark ? 0.7 + 0.3 * s : 0.35 + 0.35 * s; // funkelnde Sterne kräftiger als das Feld
+    const colTw = (a) => `rgba(${r},${g},${b},${(a * twAlpha).toFixed(3)})`;
     const col = (a) => `rgba(${r},${g},${b},${(a * alpha).toFixed(3)})`;
     const rand = rng(1337);
 
@@ -67,8 +69,8 @@ export default {
     // Funkelnde Sterne: wenige eigene Elemente, unterschiedliche Takte und Phasen.
     const twinkles = Math.round(12 + 16 * s); // max. 28
     for (let i = 0; i < twinkles; i++) {
-      const d = 2 + rand() * 2.2;
-      const dur = 3.5 + rand() * 5; // 3,5–8,5 s
+      const d = 2.5 + rand() * 2.5;
+      const dur = 2.5 + rand() * 3.5; // 2,5–6 s
       const el = document.createElement("div");
       el.className = "mo-sterne-funkel";
       el.style.cssText = [
@@ -77,9 +79,9 @@ export default {
         `top:${(rand() * 100).toFixed(2)}%`,
         `width:${d.toFixed(2)}px;height:${d.toFixed(2)}px`,
         "border-radius:50%",
-        `background:${col(1)}`,
-        `box-shadow:0 0 ${(d * 2).toFixed(1)}px ${col(0.6)}`,
-        `--mo-sterne-lo:${(0.25 + rand() * 0.25).toFixed(2)}`,
+        `background:${colTw(1)}`,
+        `box-shadow:0 0 ${(d * 3).toFixed(1)}px ${colTw(0.9)}`,
+        `--mo-sterne-lo:${(0.05 + rand() * 0.15).toFixed(2)}`,
         "opacity:0.6",
         `animation:mo-sterne-funkeln ${dur.toFixed(2)}s ease-in-out ${(-rand() * dur).toFixed(2)}s infinite`,
         "will-change:transform,opacity",
