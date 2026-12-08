@@ -284,10 +284,12 @@ function updateEl(o, el = elOf(o)) {
     if (m && v.src !== m.url) v.src = m.url;
     el.classList.toggle("missing", !m);
   }
-  if (o.type === "formula") {
-    if (el._svg !== o.svg) el.innerHTML = el._svg = o.svg;
-    el.style.color = o.color || doc.theme.text;
+  if (SVG_TYPES.includes(o.type)) {
+    const svg = svgOf(o);
+    if (el._svg !== svg) el.innerHTML = el._svg = svg;
+    el.style.color = o.color || defaultColor(o);
   }
+  el.classList.toggle("has-link", !!o.link);
   if (o.type === "text") {
     if (!el.isContentEditable) renderText(o, el);
     Object.assign(el.style, {
@@ -880,7 +882,9 @@ function frameState(id) {
 
 function goTo(i) {
   if (inkStrokes.length) clearInk();
+  if (rehearsal && presenting) rehearsalLap();
   pathIndex = Math.max(0, Math.min(doc.path.length - 1, i));
+  scheduleAuto();
   offPath = false;
   markActive();
   updateProgress();
@@ -1512,7 +1516,7 @@ formatbar.addEventListener("mousedown", (e) => {
 
 // Welches Feld eines Objekts die Farbe trägt.
 function colorKey(o) {
-  return { text: "color", icon: "color", shape: "fill", frame: "fill", formula: "color", connector: "color" }[o?.type] ?? null;
+  return { text: "color", icon: "color", shape: "fill", frame: "fill", formula: "color", connector: "color", qr: "color", table: "color", chart: "color" }[o?.type] ?? null;
 }
 
 // Eine eigens gewählte Schrift gewinnt, sonst gilt die Schrift des Stils für die Rolle des Textes.
@@ -1535,7 +1539,8 @@ function fontStack(font) {
 }
 
 function defaultColor(o) {
-  if (["text", "icon", "formula", "connector"].includes(o.type)) return doc.theme.text;
+  if (o.type === "qr") return "#000000";
+  if (["text", "icon", "formula", "connector", "table", "chart"].includes(o.type)) return doc.theme.text;
   return o.type === "frame" ? doc.theme.background : doc.theme.accent;
 }
 
@@ -2187,7 +2192,7 @@ viewport.addEventListener("pointermove", (e) => {
     const ly = dx * Math.sin(a) + dy * Math.cos(a);
     o.w = Math.max(minSize, gesture.w + lx);
     // Bilder behalten ihr Seitenverhältnis, andere Objekte nur mit gedrückter Umschalttaste.
-    const keepAspect = o.type === "image" || o.type === "formula" ? !e.shiftKey : e.shiftKey;
+    const keepAspect = o.type === "image" || SVG_TYPES.includes(o.type) ? !e.shiftKey : e.shiftKey;
     o.h = keepAspect ? o.w * (gesture.h / gesture.w) : Math.max(minSize, gesture.h + ly);
     if (!e.altKey && !o.rot) snapResize(gesture, o, keepAspect);
     updateEl(o);
@@ -2371,7 +2376,10 @@ const endGesture = (e) => {
     }
   }
   const isClick = g?.kind === "pan" && e?.type === "pointerup" && Math.hypot(e.clientX - g.x, e.clientY - g.y) < 4;
-  if (presenting && isClick && g.target) flyToObject(byId.get(g.target.dataset.id));
+  if (presenting && isClick && g.target) {
+    const o = byId.get(g.target.dataset.id);
+    if (!followLink(o)) flyToObject(o);
+  }
 };
 viewport.addEventListener("pointerup", endGesture);
 viewport.addEventListener("pointercancel", endGesture);
@@ -2408,7 +2416,7 @@ viewport.addEventListener("dblclick", (e) => {
     startEditing(o);
     return;
   }
-  if (o?.type === "formula") return editFormula(o);
+  if (SVG_TYPES.includes(o?.type)) return editSvgObject(o);
   const p = eventToWorld(e);
   const hit = doc.objects
     .filter((o) => o.type === "frame" && !o.hidden && inside({ x: p.x, y: p.y, w: 0, h: 0 }, o))
@@ -3556,8 +3564,9 @@ async function showPresentMenu() {
   } else {
     items.push({ label: "Kein zweiter Bildschirm erkannt", keys: "", run: () => {} });
   }
+  items.push("-", ...presentOptions());
   buildMenu(items, ctxMenu);
-  ctxMenu.classList.add("open");
+  ctxMenu.classList.add("open", "flip-sub");
   ctxMenu.style.left = `${Math.max(4, b.right - ctxMenu.offsetWidth)}px`;
   ctxMenu.style.top = `${b.bottom + 4}px`;
 }
@@ -3612,6 +3621,9 @@ async function stopPresentation() {
   setLaser(false);
   setInk(null);
   clearInk();
+  clearTimeout(autoTimer);
+  const rehearsed = rehearsal && (rehearsalLap(), rehearsal.times);
+  rehearsal = null;
   presenting = false;
   document.body.classList.remove("presenting", "show-controls");
   applyVisibility(pathIndex); // im Editor ist alles sichtbar
@@ -3619,6 +3631,7 @@ async function stopPresentation() {
   closePresenter();
   await setFullscreen(false);
   await restoreWindow();
+  if (rehearsed) showRehearsal(rehearsed);
 }
 
 if (tauri?.event) {
@@ -3721,7 +3734,9 @@ function objectMenu(at) {
     one?.type === "image" && { label: one.source ? "Andere Originaldatei verknüpfen …" : "Originaldatei verknüpfen …", run: () => attachSource(one) },
     one?.type === "text" && { label: "Text bearbeiten", keys: "Doppelklick", run: () => startEditing(one) },
     one?.type === "formula" && { label: "Formel bearbeiten …", keys: "Doppelklick", run: () => editFormula(one) },
+    ["qr", "table", "chart"].includes(one?.type) && { label: one.type === "qr" ? "QR-Code bearbeiten …" : "Daten bearbeiten …", keys: "Doppelklick", run: () => editSvgObject(one) },
     connectables().length === 2 && { label: "Mit Pfeil verbinden", run: connectSelection },
+    one && !isConnector(one) && linkMenu(one),
     ...(isConnector(one) ? connectorMenuItems() : []),
     "-",
     { label: "Als Pfadschritt anhängen", run: addSelectedToPath },
@@ -3744,7 +3759,7 @@ function canvasMenu(at, lockedHit) {
     "-",
     { label: "Text hier", run: () => addObject("text", at) },
     { label: "Rahmen hier", run: () => addObject("frame", at) },
-    { label: "Formel hier …", run: () => insertFormula(at) },
+    { label: "Tabelle, Diagramm, QR-Code, Formel", sub: dataMenuItems(at) },
     { label: "Rahmen aufziehen", keys: "R", run: () => setDrawFrame(true) },
     { label: "Bild einfügen …", run: chooseImages },
     { label: "Verknüpfte Grafik einfügen … (z. B. Origin)", run: () => insertLinkedGraphic(at) },
@@ -4001,6 +4016,8 @@ on("btn-palette", openPalette);
 on("btn-minimap", toggleMinimap);
 on("btn-redo", redo);
 on("btn-add-formula", () => insertFormula());
+document.getElementById("btn-add-data").addEventListener("pointerdown", (e) => e.stopPropagation());
+on("btn-add-data", showDataMenu);
 on("btn-connect", connectSelection);
 document.getElementById("btn-conn-style").addEventListener("pointerdown", (e) => e.stopPropagation());
 on("btn-conn-style", showConnectorMenu);
@@ -4298,7 +4315,7 @@ async function thumbnail(step = null, W = 320, H = 180) {
         ctx.fillStyle = o.fill;
         ctx.fillRect(-w / 2, -h / 2, w, h);
       }
-    } else if (o.type === "formula" || isConnector(o)) {
+    } else if (SVG_TYPES.includes(o.type) || isConnector(o)) {
       const svg = objectSvg(o);
       const img = svg && (await loadImage(`data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg.replace("<svg ", '<svg xmlns="http://www.w3.org/2000/svg" '))}`).catch(() => null));
       if (img) ctx.drawImage(img, -w / 2, -h / 2, w, h);
@@ -4693,6 +4710,10 @@ function commands() {
     { label: "PowerPoint exportieren (klassisch) …", run: () => exportPptx(false) },
     { label: "Als HTML-Datei exportieren (läuft in jedem Browser) …", run: exportHtml },
     { label: "Formel einfügen (LaTeX) …", run: () => insertFormula() },
+    { label: "Tabelle einfügen …", run: () => insertTable() },
+    { label: "Diagramm einfügen (Balken, Linie, Torte) …", run: () => insertChart() },
+    { label: "QR-Code einfügen …", run: () => insertQr() },
+    { label: "Probedurchlauf mit Zeitmessung", run: startRehearsal },
     { label: "Verbinden: Pfeil zwischen zwei Objekten", run: connectSelection },
     { label: "Präsentieren", keys: "F5", run: () => startPresentation(false) },
     { label: "Ab aktuellem Schritt präsentieren", keys: "Umschalt+F5", run: () => startPresentation(true) },
@@ -4745,7 +4766,7 @@ const EXTRA_KEYS = [
   ["Strg+K", "Befehlssuche"],
   ["Beim Präsentieren: B, W, L", "Schwarz, weiß, Laserpointer"],
   ["Beim Präsentieren: P, M, E", "Stift, Textmarker, Zeichnungen wegwischen"],
-  ["Doppelklick auf Formel", "Formel bearbeiten"],
+  ["Doppelklick auf Formel, Tabelle …", "Inhalt bearbeiten"],
 ];
 
 function overlay(cls) {
@@ -5115,8 +5136,8 @@ function showConnectorMenu() {
 
 // Fertiges SVG eines Pfeils oder einer Formel mit echter Farbe (Vorschaubild, PowerPoint).
 function objectSvg(o) {
-  const color = toHex(o.color || doc.theme.text);
-  if (o.type === "formula") return o.svg.replace(/currentColor/g, color);
+  const color = toHex(o.color || defaultColor(o));
+  if (SVG_TYPES.includes(o.type)) return svgOf(o).replace(/currentColor/g, color);
   if (isConnector(o)) {
     const ends = connectorEnds(o);
     return ends ? connectorSvg(o, ends, color).replace(/<path class="conn-hit"[^>]*\/>/, "") : null;
@@ -5400,6 +5421,17 @@ async function buildHtml(title) {
   const data = {
     parallax: !!(doc.background?.parallax && doc.background.src),
     overview: ov && { x: ov.x, y: ov.y, w: ov.w, h: ov.h },
+    auto: doc.autoplay ?? null,
+    // Link-Ziel: Schritt im Pfad, sonst das Rechteck des Rahmens.
+    links: Object.fromEntries(
+      doc.objects
+        .filter((o) => o.link && byId.has(o.link))
+        .map((o) => {
+          const f = byId.get(o.link);
+          const i = doc.path.indexOf(f.id);
+          return [o.id, i >= 0 ? i : [f.x, f.y, f.w, f.h, f.rot ?? 0]];
+        }),
+    ),
     steps: doc.path.map((_, i) => {
       const f = stepRect(i);
       const cam = stepCamera(i);
@@ -5437,6 +5469,7 @@ body.show-hud .wb-hud { opacity: 1; }
 .wb-bar { position: fixed; left: 0; bottom: 0; height: 3px; background: #f28c38; transition: width .4s; }
 .wb-hint { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); padding: 10px 16px; border-radius: 8px; background: rgba(20, 21, 26, .8); color: #fff; font: 14px/1.3 "Segoe UI", system-ui, sans-serif; transition: opacity .6s; pointer-events: none; }
 .wb-blank { position: fixed; inset: 0; background: #000; display: none; }
+body.presenting .viewport .obj.has-link { cursor: pointer; }
 </style>
 </head>
 <body class="presenting" style="--bg: ${escapeHtml(doc.theme.background)}">
@@ -5489,9 +5522,12 @@ const HTML_PLAYER = String.raw`(() => {
   };
   let at = 0;
   let fadeTimer = 0;
+  let autoTimer = 0;
   const go = (i, instant) => {
     if (!D.steps.length) return;
     at = clamp(i, 0, D.steps.length - 1);
+    clearTimeout(autoTimer);
+    if (D.auto) autoTimer = setTimeout(() => (at < D.steps.length - 1 ? go(at + 1) : D.auto.loop && go(0)), D.auto.sec * 1000);
     const s = D.steps[at];
     const hide = new Set(s.hide);
     for (const el of world.children) {
@@ -5537,6 +5573,10 @@ const HTML_PLAYER = String.raw`(() => {
     if (!down) return;
     const dx = e.clientX - down.x;
     down = null;
+    const link = Math.abs(dx) <= 50 && e.target.closest(".has-link");
+    const t = link && D.links[link.dataset.id];
+    if (typeof t === "number") return go(t);
+    if (t) return camera.flyTo(Object.assign(fitRect({ x: t[0], y: t[1], w: t[2], h: t[3] }, vp.clientWidth, vp.clientHeight), { rot: t[4] }));
     if (Math.abs(dx) > 50) go(at + (dx < 0 ? 1 : -1));
     else go(at + (e.clientX < vp.clientWidth / 4 ? -1 : 1));
   });
@@ -5553,6 +5593,500 @@ const HTML_PLAYER = String.raw`(() => {
   go(0, true);
 })();`;
 
+// ---------- Links: ein Klick beim Präsentieren springt zu einem Rahmen ----------
+// o.link = id eines Rahmens. Damit gehen nichtlineare Präsentationen (Menü, Quiz, „Wähle dein Thema“).
+
+function followLink(o) {
+  const t = o?.link && byId.get(o.link);
+  if (!t) return false;
+  const i = doc.path.indexOf(t.id);
+  if (i >= 0) goTo(i);
+  else flyToObject(t);
+  return true;
+}
+
+function setLink(o, id) {
+  checkpoint();
+  if (id) o.link = id;
+  else delete o.link;
+  updateEl(o);
+}
+
+function linkMenu(o) {
+  const frames = doc.objects.filter((f) => f.type === "frame" && f !== o);
+  if (!frames.length) return null;
+  const items = frames.map((f, n) => ({ label: stepLabel(f) ?? `Rahmen ${n + 1}`, keys: o.link === f.id ? "✓" : "", run: () => setLink(o, f.id) }));
+  if (o.link) items.push("-", { label: "Link entfernen", run: () => setLink(o, null) });
+  return { label: "Link zu Rahmen (Klick beim Präsentieren)", sub: items };
+}
+
+// ---------- Selbstlauf und Probedurchlauf ----------
+// doc.autoplay = { sec, loop }: beim Präsentieren alle sec Sekunden weiter, mit loop am Ende wieder von vorn (Kiosk).
+// Der Probedurchlauf misst die Zeit pro Schritt und zeigt sie nach dem Beenden.
+
+let autoTimer = 0;
+let rehearsal = null;
+
+function scheduleAuto() {
+  clearTimeout(autoTimer);
+  const a = doc.autoplay;
+  if (!presenting || !a?.sec) return;
+  autoTimer = setTimeout(() => {
+    if (pathIndex < doc.path.length - 1) goTo(pathIndex + 1);
+    else if (a.loop) goTo(0);
+  }, a.sec * 1000);
+}
+
+function setAutoplay(change) {
+  checkpoint();
+  const a = { sec: 0, loop: false, ...doc.autoplay, ...change };
+  if (a.sec) doc.autoplay = a;
+  else delete doc.autoplay;
+  showFileName();
+}
+
+function presentOptions() {
+  const sec = doc.autoplay?.sec ?? 0;
+  return [
+    { label: "Probedurchlauf mit Zeitmessung", run: startRehearsal },
+    {
+      label: "Automatisch weiter",
+      sub: [0, 5, 10, 15, 30, 60].map((s) => ({ label: s ? `alle ${s} Sekunden` : "aus (von Hand)", keys: sec === s ? "✓" : "", run: () => setAutoplay({ sec: s }) })),
+    },
+    sec && { label: "Am Ende von vorn (Endlosschleife)", keys: doc.autoplay.loop ? "✓" : "", run: () => setAutoplay({ loop: !doc.autoplay.loop }) },
+  ].filter(Boolean);
+}
+
+function startRehearsal() {
+  rehearsal = { times: [], since: 0 };
+  startPresentation(false);
+}
+
+// Bisherige Zeit dem aktuellen Schritt gutschreiben (vor jedem Schrittwechsel und beim Beenden).
+function rehearsalLap() {
+  const now = performance.now();
+  if (rehearsal.since) rehearsal.times[pathIndex] = (rehearsal.times[pathIndex] ?? 0) + now - rehearsal.since;
+  rehearsal.since = now;
+}
+
+const clock = (ms) => {
+  const s = Math.round(ms / 1000);
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+};
+
+function showRehearsal(times) {
+  const total = times.reduce((a, t) => a + (t ?? 0), 0);
+  const max = Math.max(1, ...times.map((t) => t ?? 0));
+  const box = overlay("formula-overlay");
+  box.innerHTML = `<div class="formula-dialog rehearsal" role="dialog" aria-label="Probedurchlauf">
+    <h2>Probedurchlauf: ${clock(total)} min</h2>
+    <ol class="rehearsal-list"></ol>
+    <div class="formula-buttons"><span class="note">Der längste Schritt ist markiert.</span><button class="ok primary">Schließen</button></div>
+  </div>`;
+  const list = box.querySelector("ol");
+  doc.path.forEach((_, i) => {
+    const t = times[i] ?? 0;
+    const li = document.createElement("li");
+    li.innerHTML = `<span class="name"></span><span class="bar"><i style="width:${(t / max) * 100}%"></i></span><span class="time">${t ? clock(t) : "–"}</span>`;
+    li.querySelector(".name").textContent = stepName(i);
+    li.classList.toggle("longest", t === max);
+    list.append(li);
+  });
+  box.querySelector(".ok").addEventListener("click", () => box.remove());
+  box.querySelector(".ok").focus();
+}
+
+// ---------- SVG-Objekte: QR-Code, Tabelle, Diagramm ----------
+// { type: "qr", text, svg }, { type: "table", rows }, { type: "chart", kind: "bar" | "line" | "pie", rows }.
+// rows ist ein Raster aus Texten; beim Diagramm ist die erste Zeile die Reihen-Namen, die erste Spalte die Beschriftung.
+// Tabelle und Diagramm werden aus den Daten gezeichnet (Stilfarben bleiben aktuell), die Formel und der QR-Code bringen ihr Bild mit.
+
+const SVG_TYPES = ["formula", "qr", "table", "chart"];
+
+function svgOf(o) {
+  if (o.type === "table") return tableSvg(o);
+  if (o.type === "chart") return chartSvg(o);
+  return o.svg;
+}
+
+function viewBoxOf(svg) {
+  const v = svg.match(/viewBox="([^"]+)"/)?.[1].split(/\s+/).map(Number);
+  return { vw: v?.[2] || 1, vh: v?.[3] || 1 };
+}
+
+const xml = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+const svgFont = () => `font-family="${xml(fontStack(textFont({})))}"`;
+const num = (s) => {
+  const v = Number(String(s).trim().replace(/\s/g, "").replace(/\.(?=\d{3}(\D|$))/g, "").replace(",", "."));
+  return String(s).trim() !== "" && Number.isFinite(v) ? v : null;
+};
+
+function qrSvg(text) {
+  const q = window.qrcode(0, "M");
+  window.qrcode.stringToBytes = window.qrcode.stringToBytesFuncs["UTF-8"];
+  q.addData(text, "Byte");
+  q.make();
+  const n = q.getModuleCount();
+  let d = "";
+  for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) if (q.isDark(r, c)) d += `M${c + 4} ${r + 4}h1v1h-1z`;
+  // Weißer Grund mit Ruhezone (4 Module), damit jede Kamera ihn auch auf dunklem Hintergrund liest.
+  return `<svg viewBox="0 0 ${n + 8} ${n + 8}" shape-rendering="crispEdges"><rect width="${n + 8}" height="${n + 8}" fill="#fff"/><path d="${d}" fill="currentColor"/></svg>`;
+}
+
+function tableSvg(o) {
+  const rows = o.rows.length ? o.rows : [[""]];
+  const cols = Math.max(...rows.map((r) => r.length));
+  const F = 20;
+  const pad = 14;
+  const rh = F * 1.9;
+  const widths = Array.from({ length: cols }, (_, c) => Math.max(60, ...rows.map((r) => String(r[c] ?? "").length * F * 0.56 + 2 * pad)));
+  const W = widths.reduce((a, b) => a + b, 0);
+  const H = rows.length * rh;
+  let out = "";
+  let y = 0;
+  rows.forEach((r, i) => {
+    if (i > 0 && i % 2 === 0) out += `<rect y="${y}" width="${W}" height="${rh}" fill="currentColor" fill-opacity=".06"/>`;
+    let x = 0;
+    for (let c = 0; c < cols; c++) {
+      const t = String(r[c] ?? "");
+      const right = i > 0 && num(t) !== null;
+      out += `<text x="${right ? x + widths[c] - pad : x + pad}" y="${y + rh / 2}" dominant-baseline="central"${right ? ' text-anchor="end"' : ""}${i === 0 ? ' font-weight="bold"' : ""}>${xml(t)}</text>`;
+      x += widths[c];
+    }
+    y += rh;
+    if (i === 0) out += `<rect y="${y - 1.5}" width="${W}" height="3" fill="currentColor"/>`;
+  });
+  return `<svg viewBox="0 0 ${W} ${H}" ${svgFont()} font-size="${F}" fill="currentColor">${out}</svg>`;
+}
+
+function chartColors() {
+  return [doc.theme.accent, doc.theme.accent2, "#4e79a7", "#59a14f", "#e15759", "#edc948", "#b07aa1", "#76b7b2"].filter(Boolean).map(toHex);
+}
+
+// Runde Achsenschritte: 1, 2 oder 5 mal eine Zehnerpotenz.
+function niceStep(range) {
+  const raw = range / 5;
+  const p = 10 ** Math.floor(Math.log10(raw || 1));
+  return [1, 2, 5, 10].map((m) => m * p).find((s) => s >= raw) ?? 10 * p;
+}
+
+function chartSvg(o) {
+  const W = 800;
+  const H = 500;
+  const F = 18;
+  const colors = chartColors();
+  const head = o.rows[0] ?? [];
+  const body = o.rows.slice(1).filter((r) => r.some((c) => String(c).trim()));
+  const series = head.slice(1).map((name, s) => ({ name: name || `Reihe ${s + 1}`, values: body.map((r) => num(r[s + 1]) ?? 0) }));
+  const labels = body.map((r) => String(r[0] ?? ""));
+  const open = `<svg viewBox="0 0 ${W} ${H}" ${svgFont()} font-size="${F}" fill="currentColor">`;
+  if (!series.length || !labels.length) return `${open}<text x="${W / 2}" y="${H / 2}" text-anchor="middle" opacity=".6">Keine Daten</text></svg>`;
+  let out = "";
+  if (o.kind === "pie") {
+    const vals = series[0].values.map((v) => Math.max(0, v));
+    const sum = vals.reduce((a, b) => a + b, 0) || 1;
+    const cx = 250;
+    const cy = H / 2;
+    const r = 210;
+    let a = -Math.PI / 2;
+    vals.forEach((v, i) => {
+      const b = a + (v / sum) * 2 * Math.PI;
+      const col = colors[i % colors.length];
+      if (v / sum > 0.9999) out += `<circle cx="${cx}" cy="${cy}" r="${r}" fill="${col}"/>`;
+      else if (v > 0) out += `<path d="M${cx} ${cy}L${cx + r * Math.cos(a)} ${cy + r * Math.sin(a)}A${r} ${r} 0 ${b - a > Math.PI ? 1 : 0} 1 ${cx + r * Math.cos(b)} ${cy + r * Math.sin(b)}Z" fill="${col}" stroke="#fff" stroke-width="2"/>`;
+      const ly = cy - (labels.length * 34) / 2 + i * 34 + 17;
+      out += `<rect x="500" y="${ly - 10}" width="20" height="20" rx="4" fill="${col}"/><text x="530" y="${ly}" dominant-baseline="central">${xml(labels[i])} (${Math.round((v / sum) * 100)} %)</text>`;
+      a = b;
+    });
+    return `${open}${out}</svg>`;
+  }
+  const all = series.flatMap((s) => s.values);
+  const lo0 = Math.min(0, ...all);
+  const hi0 = Math.max(0, ...all);
+  const step = niceStep(hi0 - lo0 || 1);
+  const lo = Math.floor(lo0 / step) * step;
+  const hi = Math.ceil(hi0 / step) * step || step;
+  const legend = series.length > 1;
+  const L = 80;
+  const R = 20;
+  const T = legend ? 56 : 24;
+  const B = 48;
+  const pw = W - L - R;
+  const ph = H - T - B;
+  const yOf = (v) => T + ph - ((v - lo) / (hi - lo)) * ph;
+  const fmt = (v) => (Math.abs(v) >= 1e6 ? `${+(v / 1e6).toFixed(1)} Mio` : v.toLocaleString("de-DE", { maximumFractionDigits: 2 }));
+  for (let v = lo; v <= hi + step / 2; v += step) {
+    out += `<line x1="${L}" x2="${W - R}" y1="${yOf(v)}" y2="${yOf(v)}" stroke="currentColor" stroke-opacity="${v === 0 ? 0.6 : 0.15}"/>`;
+    out += `<text x="${L - 10}" y="${yOf(v)}" text-anchor="end" dominant-baseline="central" opacity=".7">${fmt(v)}</text>`;
+  }
+  const gw = pw / labels.length;
+  labels.forEach((l, i) => (out += `<text x="${L + gw * (i + 0.5)}" y="${H - B + 28}" text-anchor="middle" opacity=".8">${xml(l.length > 14 ? `${l.slice(0, 13)}…` : l)}</text>`));
+  if (o.kind === "line") {
+    series.forEach((s, k) => {
+      const col = colors[k % colors.length];
+      const pts = s.values.map((v, i) => `${L + gw * (i + 0.5)},${yOf(v)}`);
+      out += `<polyline points="${pts.join(" ")}" fill="none" stroke="${col}" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/>`;
+      out += pts.map((p) => `<circle cx="${p.split(",")[0]}" cy="${p.split(",")[1]}" r="6" fill="${col}"/>`).join("");
+    });
+  } else {
+    const bw = (gw * 0.72) / series.length;
+    series.forEach((s, k) => {
+      const col = colors[k % colors.length];
+      s.values.forEach((v, i) => {
+        const x = L + gw * i + gw * 0.14 + k * bw;
+        const y = yOf(Math.max(v, 0));
+        const h = Math.abs(yOf(v) - yOf(0));
+        out += `<rect x="${x}" y="${y}" width="${Math.max(1, bw - 3)}" height="${h}" rx="3" fill="${col}"/>`;
+        if (!legend && labels.length <= 12) out += `<text x="${x + bw / 2}" y="${v >= 0 ? y - 8 : y + h + 20}" text-anchor="middle" font-size="16" opacity=".8">${fmt(v)}</text>`;
+      });
+    });
+  }
+  if (legend) {
+    let x = L;
+    series.forEach((s, k) => {
+      out += `<rect x="${x}" y="14" width="18" height="18" rx="4" fill="${colors[k % colors.length]}"/><text x="${x + 26}" y="23" dominant-baseline="central">${xml(s.name)}</text>`;
+      x += 26 + s.name.length * F * 0.56 + 28;
+    });
+  }
+  return `${open}${out}</svg>`;
+}
+
+// Neues SVG-Objekt in der Bildmitte; Breite als Anteil des sichtbaren Ausschnitts.
+function placeSvgObject(o, at, share) {
+  checkpoint();
+  const { vw, vh } = viewBoxOf(svgOf(o));
+  const c = at ?? { x: camera.cx, y: camera.cy };
+  o.w = camera.w * share;
+  o.h = (o.w * vh) / vw;
+  Object.assign(o, { x: c.x - o.w / 2, y: c.y - o.h / 2 });
+  doc.objects.push(o);
+  buildWorld();
+  select(o);
+}
+
+// Nach dem Bearbeiten: gleicher Maßstab (Schriftgröße) und gleiche Mitte, das Seitenverhältnis folgt dem Inhalt.
+function refitSvgObject(o, before, apply) {
+  const old = viewBoxOf(svgOf(o));
+  checkpoint(before);
+  apply();
+  const now = viewBoxOf(svgOf(o));
+  const k = o.w / old.vw;
+  const cx = o.x + o.w / 2;
+  const cy = o.y + o.h / 2;
+  o.w = now.vw * k;
+  o.h = now.vh * k;
+  Object.assign(o, { x: cx - o.w / 2, y: cy - o.h / 2 });
+  updateEl(o);
+  updateToolbar();
+}
+
+function qrEditor(text, done) {
+  const box = overlay("formula-overlay");
+  box.innerHTML = `<div class="formula-dialog" role="dialog" aria-label="QR-Code">
+    <h2>QR-Code</h2>
+    <textarea rows="2" spellcheck="false" aria-label="Adresse oder Text" placeholder="https://…"></textarea>
+    <div class="formula-preview qr-preview"></div>
+    <div class="formula-buttons"><span class="note">Adresse oder beliebiger Text · Strg+Enter übernimmt</span><button class="cancel">Abbrechen</button><button class="ok primary">Übernehmen</button></div>
+  </div>`;
+  const ta = box.querySelector("textarea");
+  const preview = box.querySelector(".formula-preview");
+  const ok = box.querySelector(".ok");
+  let svg = null;
+  const update = () => {
+    try {
+      svg = ta.value.trim() ? qrSvg(ta.value.trim()) : null;
+      preview.innerHTML = svg ?? "";
+      preview.classList.remove("error");
+    } catch {
+      svg = null;
+      preview.textContent = "Der Text ist zu lang für einen QR-Code.";
+      preview.classList.add("error");
+    }
+    ok.disabled = !svg;
+  };
+  ta.value = text;
+  ta.addEventListener("input", update);
+  ta.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && e.ctrlKey) {
+      e.preventDefault();
+      ok.click();
+    }
+  });
+  box.querySelector(".cancel").addEventListener("click", () => box.remove());
+  ok.addEventListener("click", () => {
+    if (!svg) return;
+    box.remove();
+    done(ta.value.trim(), svg);
+  });
+  update();
+  ta.focus();
+  ta.select();
+}
+
+function insertQr(at = null) {
+  qrEditor("https://", (text, svg) => placeSvgObject({ id: newId("q"), type: "qr", text, svg }, at, 0.2));
+}
+
+function editQr(o) {
+  qrEditor(o.text, (text, svg) => text !== o.text && refitSvgObject(o, snapshot(), () => Object.assign(o, { text, svg })));
+}
+
+const CHART_KINDS = { bar: "Balken", line: "Linie", pie: "Torte" };
+
+// Raster-Editor für Tabelle und Diagramm: Tab springt weiter (am Ende neue Zeile), Einfügen aus Excel oder CSV füllt
+// ab der Zelle. Mit preview(rows, kind) zeigt er das Ergebnis live.
+function dataEditor(title, rows, kind, preview, done) {
+  const box = overlay("formula-overlay");
+  box.innerHTML = `<div class="formula-dialog data-dialog" role="dialog" aria-label="${xml(title)}">
+    <h2>${xml(title)}</h2>
+    ${kind ? `<div class="formula-chips kinds">${Object.entries(CHART_KINDS).map(([k, l]) => `<button data-kind="${k}">${l}</button>`).join("")}</div>` : ""}
+    <div class="data-grid-wrap"><table class="data-grid"></table></div>
+    <div class="formula-chips"><button data-op="row+">+ Zeile</button><button data-op="col+">+ Spalte</button><button data-op="row-">− Zeile</button><button data-op="col-">− Spalte</button></div>
+    <div class="formula-preview data-preview"></div>
+    <div class="formula-buttons"><span class="note">Aus Excel einfügen geht auch · Strg+Enter übernimmt</span><button class="cancel">Abbrechen</button><button class="ok primary">Übernehmen</button></div>
+  </div>`;
+  let data = rows.map((r) => [...r]);
+  const grid = box.querySelector(".data-grid");
+  const cols = () => Math.max(1, ...data.map((r) => r.length));
+  const show = () => {
+    const p = box.querySelector(".data-preview");
+    p.innerHTML = preview(data, kind);
+  };
+  const draw = (focus) => {
+    data.forEach((r) => {
+      for (let c = 0; c < cols(); c++) r[c] ??= "";
+    });
+    grid.replaceChildren(
+      ...data.map((r, i) => {
+        const tr = document.createElement("tr");
+        r.forEach((v, c) => {
+          const td = document.createElement("td");
+          const inp = Object.assign(document.createElement("input"), { value: v, spellcheck: false });
+          inp.dataset.r = i;
+          inp.dataset.c = c;
+          inp.setAttribute("aria-label", `Zeile ${i + 1}, Spalte ${c + 1}`);
+          td.append(inp);
+          tr.append(td);
+        });
+        return tr;
+      }),
+    );
+    if (focus) grid.querySelector(`input[data-r="${focus[0]}"][data-c="${focus[1]}"]`)?.focus();
+    show();
+  };
+  grid.addEventListener("input", (e) => {
+    data[e.target.dataset.r][e.target.dataset.c] = e.target.value;
+    show();
+  });
+  grid.addEventListener("keydown", (e) => {
+    const r = +e.target.dataset.r;
+    const c = +e.target.dataset.c;
+    if (e.key === "Tab" && !e.shiftKey && r === data.length - 1 && c === cols() - 1) {
+      e.preventDefault();
+      data.push(Array(cols()).fill(""));
+      draw([r + 1, 0]);
+    } else if (e.key === "Enter" && !e.ctrlKey) {
+      e.preventDefault();
+      if (r === data.length - 1) data.push(Array(cols()).fill(""));
+      draw([r + 1, c]);
+    }
+  });
+  grid.addEventListener("paste", (e) => {
+    const text = e.clipboardData?.getData("text/plain") ?? "";
+    if (!/[\t\n;]/.test(text.trim())) return;
+    e.preventDefault();
+    const sep = text.includes("\t") ? "\t" : ";";
+    const r0 = +e.target.dataset.r;
+    const c0 = +e.target.dataset.c;
+    text.replace(/\r/g, "").replace(/\n$/, "").split("\n").forEach((line, i) => {
+      data[r0 + i] ??= [];
+      line.split(sep).forEach((v, j) => (data[r0 + i][c0 + j] = v.trim()));
+    });
+    draw([r0, c0]);
+  });
+  for (const b of box.querySelectorAll("[data-op]"))
+    b.addEventListener("click", () => {
+      const op = b.dataset.op;
+      if (op === "row+") data.push(Array(cols()).fill(""));
+      if (op === "col+") data.forEach((r) => r.push(""));
+      if (op === "row-" && data.length > 1) data.pop();
+      if (op === "col-" && cols() > 1) data.forEach((r) => (r.length = cols() - 1));
+      draw();
+    });
+  for (const b of box.querySelectorAll("[data-kind]")) {
+    b.classList.toggle("on", b.dataset.kind === kind);
+    b.addEventListener("click", () => {
+      kind = b.dataset.kind;
+      box.querySelectorAll("[data-kind]").forEach((x) => x.classList.toggle("on", x === b));
+      show();
+    });
+  }
+  box.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && e.ctrlKey) box.querySelector(".ok").click();
+  });
+  box.querySelector(".cancel").addEventListener("click", () => box.remove());
+  box.querySelector(".ok").addEventListener("click", () => {
+    box.remove();
+    // Leere Zeilen und Spalten am Ende weglassen.
+    while (data.length > 1 && data.at(-1).every((v) => !String(v).trim())) data.pop();
+    while (cols() > 1 && data.every((r) => !String(r[cols() - 1] ?? "").trim())) data.forEach((r) => (r.length = cols() - 1));
+    done(data, kind);
+  });
+  draw([0, 0]);
+}
+
+const previewOf = (type) => (rows, kind) => (type === "table" ? tableSvg({ rows }) : chartSvg({ rows, kind }));
+
+function insertTable(at = null) {
+  const rows = [
+    ["Thema", "Wert", "Notiz"],
+    ["A", "", ""],
+    ["B", "", ""],
+  ];
+  dataEditor("Tabelle", rows, null, previewOf("table"), (data) => placeSvgObject({ id: newId("t"), type: "table", rows: data }, at, 0.45));
+}
+
+function insertChart(kind = "bar", at = null) {
+  const rows = [
+    ["", "2025", "2026"],
+    ["Frühling", "12", "15"],
+    ["Sommer", "18", "22"],
+    ["Herbst", "9", "14"],
+  ];
+  dataEditor("Diagramm", rows, kind, previewOf("chart"), (data, k) => placeSvgObject({ id: newId("c"), type: "chart", kind: k, rows: data }, at, 0.45));
+}
+
+function editData(o) {
+  const before = snapshot();
+  dataEditor(o.type === "table" ? "Tabelle" : "Diagramm", o.rows, o.kind ?? null, previewOf(o.type), (rows, kind) =>
+    refitSvgObject(o, before, () => Object.assign(o, { rows }, kind ? { kind } : {})),
+  );
+}
+
+function editSvgObject(o) {
+  if (o.type === "formula") return editFormula(o);
+  if (o.type === "qr") return editQr(o);
+  return editData(o);
+}
+
+function showDataMenu() {
+  const b = document.getElementById("btn-add-data").getBoundingClientRect();
+  buildMenu(dataMenuItems(), ctxMenu);
+  ctxMenu.classList.add("open");
+  ctxMenu.style.left = `${Math.min(b.left, innerWidth - ctxMenu.offsetWidth - 4)}px`;
+  ctxMenu.style.top = `${b.bottom + 4}px`;
+}
+
+function dataMenuItems(at = null) {
+  return [
+    { label: "Tabelle …", run: () => insertTable(at) },
+    { label: "Balkendiagramm …", run: () => insertChart("bar", at) },
+    { label: "Liniendiagramm …", run: () => insertChart("line", at) },
+    { label: "Tortendiagramm …", run: () => insertChart("pie", at) },
+    { label: "QR-Code …", run: () => insertQr(at) },
+    { label: "Formel (LaTeX) …", run: () => insertFormula(at) },
+  ];
+}
 
 // ---------- Start ----------
 

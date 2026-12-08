@@ -82,6 +82,8 @@ ein Tag `v…` legt zusätzlich einen Release-Entwurf an.
 | Graph aus Origin (verknüpfte Grafik) | Rechtsklick auf die freie Leinwand → „Verknüpfte Grafik einfügen …“: SVG/PNG wählen, optional die Originaldatei (.opju) dazu. Speichert Origin die Grafik neu, aktualisiert sie sich in Weitblick sofort; Rechtsklick → „Original bearbeiten“ öffnet das Projekt in Origin (oder die eingebettete Kopie, falls die Datei fehlt) |
 | Pfeile zwischen Objekten (Verbinder) | zwei Objekte auswählen (Strg+Klick auf das zweite) → „↗ Verbinden“ oder Rechtsklick: ein Pfeil vom ersten zum zweiten, der beim Verschieben mitwandert. Auswählen durch Klick auf die Linie; „⇢ Pfeil“ in der Formatleiste oder Rechtsklick: Pfeilspitzen, Linienstärke, gestrichelt, Richtung umkehren; die Farbe über den Farbwähler. Wird ein Ende gelöscht, verschwindet der Pfeil; wird es beim Präsentieren eingeblendet, erscheint der Pfeil mit |
 | Formeln | „∑ Formel“ oben, Rechtsklick → „Formel hier …“ oder Strg+K: LaTeX eintippen (z. B. `rac{a}{b}`, `sqrt{x}`, `sum`, Matrizen, `ce{H2O}` für Chemie), mit Bausteinen und Live-Vorschau. Doppelklick bearbeitet, die Farbe kommt aus dem Farbwähler. Formeln bleiben beim Zoomen scharf und erscheinen auch in PDF, PowerPoint (als Bild) und HTML-Datei |
+| Tabellen und Diagramme | „▦ Daten ▾“ oben oder Rechtsklick: Tabelle, Balken-, Linien- oder Tortendiagramm. Werte in ein Raster tippen (Tab springt weiter, am Ende kommt eine Zeile dazu) oder aus Excel bzw. CSV einfügen. Diagramme nehmen die Farben des Stils; Doppelklick bearbeitet die Daten |
+| QR-Code | „▦ Daten ▾“ → QR-Code: Adresse oder Text eingeben, etwa für einen Link auf der letzten Folie. Schwarz auf weiß mit Rand, damit jede Handykamera ihn liest |
 | Neue Präsentation | „Neu“ oder Strg+N |
 | Stil, Formen, Symbole, Diagramme, Schriften | „◫ Einfügen“ öffnet die Seitenleiste rechts: 8 Stile und eigene Stilkits, Hintergrund (Farbe, Bild, Parallaxe, Seitenverhältnis), 38 Formen in 6 Gruppen (inkl. Weltkarte), über 2.000 Symbole, 15 Inhaltsblöcke, Google-Schriften |
 | Eigenes Stilkit | Stil-Reiter: Farben, Schriften und fett/kursiv je Rolle einstellen, Namen eingeben, „Speichern“; steht danach in jeder Präsentation bereit |
@@ -99,6 +101,9 @@ ein Tag `v…` legt zusätzlich einen Release-Entwurf an.
 | Schwarzer / weißer Bildschirm | beim Präsentieren B (oder .) bzw. W; jede Taste kehrt zurück |
 | Laserpointer | beim Präsentieren L: der Mauszeiger wird zum roten Punkt, nochmal L oder Esc beendet |
 | Stift und Textmarker | beim Präsentieren P (Stift, rot) oder M (Textmarker, gelb), dann auf den Bildschirm zeichnen; E wischt alles weg, Esc beendet das Zeichnen. Beim nächsten Schritt verschwinden die Striche. Auch über ✎ und 🖍 in der Steuerleiste |
+| Links zwischen Rahmen | Rechtsklick auf ein Objekt → „Link zu Rahmen“: beim Präsentieren springt ein Klick darauf zu diesem Rahmen. Für Menüs, Quiz oder „Wähle dein Thema“; funktioniert auch in der HTML-Datei |
+| Selbstlauf (Kiosk) | ▾ neben „Präsentieren“ → „Automatisch weiter“ alle 5 bis 60 Sekunden, auf Wunsch als Endlosschleife. Wird mit der Präsentation gespeichert und gilt auch in der HTML-Datei |
+| Probedurchlauf | ▾ neben „Präsentieren“ → „Probedurchlauf mit Zeitmessung“: nach dem Beenden zeigt Weitblick die Zeit pro Schritt und markiert den längsten |
 | Präsentation beenden | Esc |
 
 ## Dateiformat `.weitblick`
@@ -115,7 +120,10 @@ Eine ZIP-Datei mit:
 Symbole stammen aus [Lucide](https://lucide.dev) (ISC-Lizenz, `src/vendor/`) und sind in der App enthalten.
 Formeln setzt [MathJax](https://www.mathjax.org) 3.2.2 (Apache-Lizenz 2.0, `src/vendor/mathjax-tex-svg.js` und `MATHJAX-LICENSE`);
 eine Formel wird als SVG mit ihrem LaTeX-Text gespeichert (`{ "type": "formula", "tex", "svg" }`), ein Pfeil als
-`{ "type": "connector", "from", "to", "head", "width" }`.
+`{ "type": "connector", "from", "to", "head", "width" }`. Tabellen und Diagramme speichern ihre Daten als Raster
+(`{ "type": "table", "rows" }`, `{ "type": "chart", "kind", "rows" }`), ein QR-Code Text und Bild (`{ "type": "qr", "text", "svg" }`);
+QR-Codes erzeugt [qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator) von Kazuhiko Arase (MIT, `src/vendor/qrcode.js`).
+Links stehen als `"link"` am Objekt, der Selbstlauf als `"autoplay": { "sec", "loop" }` an der Präsentation.
 Die Weltkarte beruht auf [Natural Earth](https://www.naturalearthdata.com) (gemeinfrei) über das Paket
 `world-atlas`; die Wortmarke nutzt Comfortaa (SIL Open Font License, `src/assets/`).
 

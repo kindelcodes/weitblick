@@ -289,7 +289,7 @@ export async function buildPptx(ctx) {
         shapes += spXml(id, name, r, rot, '<a:prstGeom prst="rect"><a:avLst/></a:prstGeom>', o.bg ? solid(o.bg) : "<a:noFill/>", txBody(o, ctx, scale), true);
       } else if (o.type === "shape" && PRESET[o.shape] && !o.points) {
         shapes += spXml(id, name, r, rot, geomFor(o, ctx), o.fade ? fadeFill(o.fill, o.fade) : solid(o.fill, o.opacity), null, false);
-      } else if (o.type === "shape" || o.type === "icon" || o.type === "formula" || o.type === "connector") {
+      } else if (o.type === "shape" || o.type === "icon" || ["formula", "connector", "qr", "table", "chart"].includes(o.type)) {
         const svg =
           o.type === "icon"
             ? ctx.iconSvg(o.name).replace(/currentColor/g, `#${hex6(o.color ?? doc.theme.text)}`)
