@@ -452,6 +452,12 @@ fn emf_to_png(data: String) -> Result<String, String> {
     }
 }
 
+// HTML-Export: eine Textdatei an den im Speichern-Dialog gewählten Ort schreiben.
+#[tauri::command]
+fn write_text(path: String, text: String) -> Result<(), String> {
+    std::fs::write(&path, text).map_err(|e| e.to_string())
+}
+
 // Eingebettete Originaldatei zum Bearbeiten in den Temp-Ordner legen; liefert den Pfad.
 #[tauri::command]
 fn write_temp(name: String, data: String) -> Result<String, String> {
@@ -636,6 +642,7 @@ pub fn run() {
             list_templates,
             delete_template,
             write_zip,
+            write_text,
             read_zip
         ])
         .run(tauri::generate_context!())

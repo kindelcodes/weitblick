@@ -68,6 +68,7 @@ ein Tag `v…` legt zusätzlich einen Release-Entwurf an.
 | Animationsschritt | Objekt(e) auswählen, „✦ Einblenden“ oder „✧ Ausblenden“ in der Formatleiste; der Schritt landet direkt hinter dem aktuellen Pfadschritt, die Kamera bleibt dabei stehen |
 | Rückgängig / Wiederholen | Strg+Z / Strg+Y (oder Strg+Umschalt+Z) |
 | Bild einfügen | Knopf „Bild“ oder Bilddatei auf die Leinwand ziehen; Bilder behalten beim Vergrößern ihr Seitenverhältnis (Umschalt hebt das auf) |
+| Als HTML-Datei weitergeben | „Export ▾“ → „HTML-Datei …“: eine einzige Datei mit allen Bildern, Videos und Schriften, die in jedem Browser läuft – ohne Weitblick, ohne Internet, mit Kamerafahrten, Übergängen und Einblendungen. Weiter mit Pfeiltasten, Leertaste, Klick oder Wischen, F für Vollbild, B für schwarzen Bildschirm |
 | PowerPoint exportieren | „Export ▾“ → mit Morph-Übergängen (jeder Pfadschritt eine Folie, die Kamerafahrt wird zu PowerPoints Morph; ab PowerPoint 2019/365) oder klassisch |
 | PowerPoint importieren | „Öffnen“ und eine .pptx wählen (oder „Export ▾“ → importieren): jede Folie wird ein Rahmen samt Pfadschritt; eine Folie lässt sich an ihrer freien Fläche greifen und samt Inhalt verschieben; fette, kursive und farbige Wörter bleiben erhalten |
 | Prezi importieren | In Prezi „Offline-Präsentation herunterladen“ (Portable Prezi, .zip), dann in Weitblick „Öffnen“ und die .zip wählen: Leinwand, Rahmen, Kapitel, Texte, Bilder (mit Zuschnitt), Formen, Linien, Grafiken (als SVG), Hintergrund, Schriften, Pfad und Einblendungen kommen an derselben Stelle an – aus Prezi Next wie aus Prezi Classic. Das Prezi-Programm im Archiv wird nicht gestartet; Videos bleiben vorerst Platzhalter |
@@ -79,10 +80,12 @@ ein Tag `v…` legt zusätzlich einen Release-Entwurf an.
 | Bild ersetzen | Rechtsklick auf ein Bild → „Bild ersetzen …“: Lage, Breite und Zuschnitt bleiben |
 | PowerPoint mit eingebetteten Objekten | Origin-Graphen und andere OLE-Objekte kommen mit ihrem Vorschaubild an (EMF wird unter Windows in PNG umgewandelt) |
 | Graph aus Origin (verknüpfte Grafik) | Rechtsklick auf die freie Leinwand → „Verknüpfte Grafik einfügen …“: SVG/PNG wählen, optional die Originaldatei (.opju) dazu. Speichert Origin die Grafik neu, aktualisiert sie sich in Weitblick sofort; Rechtsklick → „Original bearbeiten“ öffnet das Projekt in Origin (oder die eingebettete Kopie, falls die Datei fehlt) |
+| Pfeile zwischen Objekten (Verbinder) | zwei Objekte auswählen (Strg+Klick auf das zweite) → „↗ Verbinden“ oder Rechtsklick: ein Pfeil vom ersten zum zweiten, der beim Verschieben mitwandert. Auswählen durch Klick auf die Linie; „⇢ Pfeil“ in der Formatleiste oder Rechtsklick: Pfeilspitzen, Linienstärke, gestrichelt, Richtung umkehren; die Farbe über den Farbwähler. Wird ein Ende gelöscht, verschwindet der Pfeil; wird es beim Präsentieren eingeblendet, erscheint der Pfeil mit |
+| Formeln | „∑ Formel“ oben, Rechtsklick → „Formel hier …“ oder Strg+K: LaTeX eintippen (z. B. `rac{a}{b}`, `sqrt{x}`, `sum`, Matrizen, `ce{H2O}` für Chemie), mit Bausteinen und Live-Vorschau. Doppelklick bearbeitet, die Farbe kommt aus dem Farbwähler. Formeln bleiben beim Zoomen scharf und erscheinen auch in PDF, PowerPoint (als Bild) und HTML-Datei |
 | Neue Präsentation | „Neu“ oder Strg+N |
 | Stil, Formen, Symbole, Diagramme, Schriften | „◫ Einfügen“ öffnet die Seitenleiste rechts: 8 Stile und eigene Stilkits, Hintergrund (Farbe, Bild, Parallaxe, Seitenverhältnis), 38 Formen in 6 Gruppen (inkl. Weltkarte), über 2.000 Symbole, 15 Inhaltsblöcke, Google-Schriften |
 | Eigenes Stilkit | Stil-Reiter: Farben, Schriften und fett/kursiv je Rolle einstellen, Namen eingeben, „Speichern“; steht danach in jeder Präsentation bereit |
-| Bewegter Hintergrund | Stil-Reiter → „Hintergrund & Format“: Farbverlauf, Lichtpunkte, Sternenhimmel oder Schnee in den Farben des Stils, mit Regler für die Stärke. Läuft nur, solange die Kamera stillsteht; bei „Animationen reduzieren“ (Windows) ruht er. PDF und PowerPoint zeigen ihn nicht |
+| Bewegter Hintergrund | Stil-Reiter → „Hintergrund & Format“: Farbverlauf, Lichtpunkte, Sternenhimmel oder Schnee in den Farben des Stils, mit Regler für die Stärke. Läuft nur, solange die Kamera stillsteht. PDF und PowerPoint zeigen ihn nicht |
 | Bild als Hintergrund | Bild auswählen, „▤ Als Hintergrund“ in der Formatleiste |
 | Vorschau eines Pfadschritts | Maus über den Eintrag in der Pfadliste halten |
 | Schriftart | Formatleiste: Standard-, eingebettete und alle Systemschriften |
@@ -95,6 +98,7 @@ ein Tag `v…` legt zusätzlich einen Release-Entwurf an.
 | Referentenansicht | Läuft die Präsentation auf dem anderen Bildschirm, öffnet sich auf deinem ein Fenster mit Notizen, Vorschau des aktuellen und nächsten Schritts, nächstem Schritt, Uhr und Laufzeit (Klick setzt zurück); Pfeiltasten, Weiter/Zurück und Esc steuern von dort; Feld „Soll … min“: die Laufzeit wird zwei Minuten vor Ende gelb, danach rot |
 | Schwarzer / weißer Bildschirm | beim Präsentieren B (oder .) bzw. W; jede Taste kehrt zurück |
 | Laserpointer | beim Präsentieren L: der Mauszeiger wird zum roten Punkt, nochmal L oder Esc beendet |
+| Stift und Textmarker | beim Präsentieren P (Stift, rot) oder M (Textmarker, gelb), dann auf den Bildschirm zeichnen; E wischt alles weg, Esc beendet das Zeichnen. Beim nächsten Schritt verschwinden die Striche. Auch über ✎ und 🖍 in der Steuerleiste |
 | Präsentation beenden | Esc |
 
 ## Dateiformat `.weitblick`
@@ -109,6 +113,9 @@ Eine ZIP-Datei mit:
   welche Datei nutzt, steht in `presentation.json` unter `fonts`.
 
 Symbole stammen aus [Lucide](https://lucide.dev) (ISC-Lizenz, `src/vendor/`) und sind in der App enthalten.
+Formeln setzt [MathJax](https://www.mathjax.org) 3.2.2 (Apache-Lizenz 2.0, `src/vendor/mathjax-tex-svg.js` und `MATHJAX-LICENSE`);
+eine Formel wird als SVG mit ihrem LaTeX-Text gespeichert (`{ "type": "formula", "tex", "svg" }`), ein Pfeil als
+`{ "type": "connector", "from", "to", "head", "width" }`.
 Die Weltkarte beruht auf [Natural Earth](https://www.naturalearthdata.com) (gemeinfrei) über das Paket
 `world-atlas`; die Wortmarke nutzt Comfortaa (SIL Open Font License, `src/assets/`).
 

@@ -38,6 +38,7 @@
         <button id="btn-add-image" title="Bild einfügen (oder Datei auf die Leinwand ziehen)">▣ Bild</button>
         <button id="btn-add-text" title="Text hinzufügen">T Text</button>
         <button id="btn-add-frame" title="Rahmen hinzufügen (kommt in den Pfad)">▭ Rahmen</button>
+        <button id="btn-add-formula" title="Formel einfügen (LaTeX)">∑ Formel</button>
         <button id="btn-insert" title="Formen, Symbole, Diagramme und Schriften (Seitenleiste rechts)">◫ Einfügen</button>
         <span class="sep"></span>
         <button id="btn-present" class="primary" title="Präsentieren (F5, ab aktuellem Schritt: Umschalt+F5)">▶ Präsentieren</button>
@@ -80,6 +81,7 @@
         <div class="fb-group" data-group="look">
           <label class="color" title="Farbe"><input type="color" id="inp-color" data-needs="color" /></label>
           <label class="radius-ctl" title="Ecken abrunden">◜<input type="range" id="inp-radius" min="0" max="50" step="1" data-needs="radius" /></label>
+          <button id="btn-conn-style" data-needs="connector" title="Pfeilspitzen, Linienstärke, gestrichelt, Richtung">⇢ Pfeil</button>
           <button id="btn-format" data-needs="any" title="Format übertragen: klicken, dann das Ziel anklicken (Strg+Umschalt+C / Strg+Umschalt+V)">🖌</button>
         </div>
         <div class="fb-group" data-group="frame">
@@ -96,6 +98,7 @@
           <button id="btn-arrange" data-needs="multi" title="Ausrichten, verteilen, Größe angleichen">⊞ Ausrichten</button>
         </div>
         <div class="fb-group" data-group="present">
+          <button id="btn-connect" data-needs="connect" title="Die beiden ausgewählten Objekte mit einem Pfeil verbinden (vom zuerst gewählten zum zweiten)">↗ Verbinden</button>
           <button id="btn-add-to-path" data-needs="any" title="Als Schritt an den Pfad anhängen">+ Pfad</button>
           <button id="btn-frame-around" data-needs="any" title="Rahmen um die Auswahl legen und an den Pfad anhängen">▭ Rahmen drum</button>
           <button id="btn-fade-in" data-needs="any" title="Animationsschritt: beim Präsentieren einblenden (nach dem aktuellen Schritt)">✦ Ein</button>
@@ -120,6 +123,8 @@
         <span id="step-label"></span>
         <button id="pc-next" title="Weiter (→)">›</button>
         <button id="pc-home" title="Überblick (Pos1)">⌂</button>
+        <button id="pc-pen" title="Stift (P) – E wischt alles weg">✎</button>
+        <button id="pc-marker" title="Textmarker (M) – E wischt alles weg">🖍</button>
         <button id="pc-exit" title="Beenden (Esc)">✕</button>
       </div>
     </main>

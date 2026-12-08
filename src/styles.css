@@ -2134,3 +2134,140 @@ body.presenting .tour {
 }
 /* Kein prefers-reduced-motion: Der Hintergrund ist im Dokument ausdrücklich gewählt,
    und viele Windows-Rechner haben Animationseffekte nur aus Leistungsgründen aus. */
+
+/* ---------- 1.3: Verbinder, Formeln, Stift ---------- */
+
+/* Verbinder: nur die Linie selbst ist greifbar (unsichtbar breiter Strich), nicht der umgebende Kasten. */
+.obj.connector {
+  pointer-events: none;
+}
+.obj.connector svg,
+.obj.formula svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+.obj.connector .conn-hit {
+  fill: none;
+  stroke: transparent;
+  stroke-width: calc(14px * var(--inv, 1));
+  stroke-linecap: round;
+  pointer-events: stroke;
+}
+.obj.connector.selected {
+  outline: none;
+}
+.obj.connector.selected .conn-hit {
+  stroke: var(--orange);
+  stroke-opacity: 0.35;
+}
+body.presenting .obj.connector .conn-hit,
+body.printing .obj.connector .conn-hit {
+  pointer-events: none;
+  stroke: transparent;
+}
+
+.formula-dialog {
+  width: min(620px, calc(100vw - 32px));
+  padding: 18px 22px;
+  background: var(--panel);
+  color: var(--panel-text);
+  border-radius: 12px;
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.4);
+}
+.formula-dialog h2 {
+  margin: 0 0 10px;
+  font-size: 18px;
+}
+.formula-dialog textarea {
+  width: 100%;
+  font: 15px/1.4 Consolas, "DejaVu Sans Mono", monospace;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  resize: vertical;
+}
+.formula-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 8px 0;
+}
+.formula-chips button,
+.formula-buttons button {
+  font: inherit;
+  font-size: 13px;
+  padding: 5px 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: #fff;
+  color: inherit;
+  cursor: pointer;
+}
+.formula-chips button:hover,
+.formula-buttons button:hover {
+  background: var(--hover);
+}
+.formula-preview {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 90px;
+  padding: 12px;
+  border-radius: 8px;
+  background: #fff;
+  color: #1d1d1f;
+  overflow: auto;
+}
+.formula-preview svg {
+  max-width: 100%;
+}
+.formula-preview.error {
+  color: #c0392b;
+  font-size: 14px;
+}
+.formula-buttons {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+}
+.formula-buttons .note {
+  flex: 1;
+  font-size: 12px;
+  color: var(--muted);
+}
+.formula-buttons .primary {
+  background: var(--orange);
+  border-color: var(--orange);
+  color: #fff;
+}
+.formula-buttons .primary:hover {
+  background: var(--orange-dark);
+}
+.formula-buttons .primary:disabled {
+  background: var(--disabled);
+  border-color: var(--disabled);
+  cursor: default;
+}
+
+/* Stift und Textmarker: bildschirmfeste Zeichenfläche über der Leinwand, unter der Steuerleiste. */
+.ink-layer {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 3;
+  pointer-events: none;
+}
+.ink-layer.active {
+  pointer-events: auto;
+  cursor: crosshair;
+}
+body.presenting .present-controls {
+  z-index: 10;
+}
+.present-controls button.on {
+  background: rgba(255, 255, 255, 0.22);
+}

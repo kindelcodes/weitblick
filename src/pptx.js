@@ -221,7 +221,7 @@ function geomFor(o, ctx) {
 }
 
 // ctx: { doc, media, mediaData (Name → Base64 des Originals), steps: [{ rect, hidden:Set }], morph, aspect, textFont, textWeight, textItalic,
-//        cornerRadius, hasCorners, shapeSvg, iconSvg, onProgress }
+//        cornerRadius, hasCorners, shapeSvg, iconSvg, objectSvg, onProgress }
 export async function buildPptx(ctx) {
   const { doc, media, steps, morph, aspect } = ctx;
   const slideH = Math.round(SLIDE_W / aspect);
@@ -289,8 +289,13 @@ export async function buildPptx(ctx) {
         shapes += spXml(id, name, r, rot, '<a:prstGeom prst="rect"><a:avLst/></a:prstGeom>', o.bg ? solid(o.bg) : "<a:noFill/>", txBody(o, ctx, scale), true);
       } else if (o.type === "shape" && PRESET[o.shape] && !o.points) {
         shapes += spXml(id, name, r, rot, geomFor(o, ctx), o.fade ? fadeFill(o.fill, o.fade) : solid(o.fill, o.opacity), null, false);
-      } else if (o.type === "shape" || o.type === "icon") {
-        const svg = o.type === "icon" ? ctx.iconSvg(o.name).replace(/currentColor/g, `#${hex6(o.color ?? doc.theme.text)}`) : ctx.shapeSvg(o.shape, o.fill, o.points, ctx.hasCorners(o) ? ctx.cornerRadius(o) : 0);
+      } else if (o.type === "shape" || o.type === "icon" || o.type === "formula" || o.type === "connector") {
+        const svg =
+          o.type === "icon"
+            ? ctx.iconSvg(o.name).replace(/currentColor/g, `#${hex6(o.color ?? doc.theme.text)}`)
+            : o.type === "shape"
+              ? ctx.shapeSvg(o.shape, o.fill, o.points, ctx.hasCorners(o) ? ctx.cornerRadius(o) : 0)
+              : ctx.objectSvg(o);
         if (!svg) continue;
         const file = await mediaFor(`svg:${o.id}:${o.w.toFixed(1)}x${o.h.toFixed(1)}:${o.fill ?? o.color}`, async () => ({ data: await rasterize(svg, o.w, o.h), ext: "png" }));
         shapes += picXml(id, name, rid(file), r, rot, o.opacity, 0);

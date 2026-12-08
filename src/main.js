@@ -252,6 +252,7 @@ function renderText(o, el) {
 }
 
 function updateEl(o, el = elOf(o)) {
+  if (isConnector(o)) return updateConnector(o, el);
   Object.assign(el.style, { left: `${o.x}px`, top: `${o.y}px`, width: `${o.w}px`, height: `${o.h}px` });
   if (o.type === "shape") {
     // stroke = { color, width } (Umrandung aus dem Prezi-Import): Rechteck und Ellipse zeichnet dann CSS.
@@ -282,6 +283,10 @@ function updateEl(o, el = elOf(o)) {
     const v = el.querySelector("video");
     if (m && v.src !== m.url) v.src = m.url;
     el.classList.toggle("missing", !m);
+  }
+  if (o.type === "formula") {
+    if (el._svg !== o.svg) el.innerHTML = el._svg = o.svg;
+    el.style.color = o.color || doc.theme.text;
   }
   if (o.type === "text") {
     if (!el.isContentEditable) renderText(o, el);
@@ -316,6 +321,7 @@ function updateEl(o, el = elOf(o)) {
       el.append(h);
     }
   }
+  if (connectors.length) updateAttached(o);
 }
 
 function elOf(o) {
@@ -324,6 +330,7 @@ function elOf(o) {
 
 function buildWorld() {
   byId = new Map(doc.objects.map((o) => [o.id, o]));
+  connectors = doc.objects.filter(isConnector);
   world.replaceChildren(...doc.objects.map(makeEl));
   showFileName();
   document.body.style.setProperty("--bg", doc.theme.background);
@@ -872,6 +879,7 @@ function frameState(id) {
 }
 
 function goTo(i) {
+  if (inkStrokes.length) clearInk();
   pathIndex = Math.max(0, Math.min(doc.path.length - 1, i));
   offPath = false;
   markActive();
@@ -918,6 +926,7 @@ function hiddenAt(i) {
     if (!isAnim(s)) continue;
     for (const t of s.targets) s.type === "fade-in" ? hidden.delete(t) : hidden.add(t);
   }
+  for (const c of doc.objects) if (isConnector(c) && (hidden.has(c.from) || hidden.has(c.to))) hidden.add(c.id);
   return hidden;
 }
 
@@ -1066,7 +1075,7 @@ function boxOf(list) {
 function arrangeUnits() {
   const map = new Map();
   for (const o of selection) {
-    if (o.hidden) continue;
+    if (o.hidden || isConnector(o)) continue;
     const k = o.group ?? o.id;
     if (!map.has(k)) map.set(k, []);
     map.get(k).push(o);
@@ -1147,7 +1156,7 @@ function nudge([dx, dy], px) {
 
 // ---------- Format übertragen (Pinsel) ----------
 // Gleicher Typ: alle Formatangaben; anderer Typ: nur die Farbe. Der Pinsel wirkt auf den nächsten Klick.
-const FORMAT_KEYS = ["color", "fill", "stroke", "fillOpacity", "fade", "radius", "font", "size", "weight", "italic", "align", "lh", "bg", "bgPad", "role"];
+const FORMAT_KEYS = ["color", "fill", "stroke", "fillOpacity", "fade", "radius", "font", "size", "weight", "italic", "align", "lh", "bg", "bgPad", "role", "width", "head", "dash"];
 let formatClip = null;
 let painting = false;
 
@@ -1449,6 +1458,8 @@ function updateToolbar() {
       (need === "frame-add" && !frameTarget()) ||
       (need === "frame-remove" && !selection.some((o) => o.type !== "frame" && inAnyFrame(o))) ||
       (need === "multi" && arrangeUnits().length < 2) ||
+      (need === "connect" && connectables().length !== 2) ||
+      (need === "connector" && !isConnector(selected)) ||
       (need === "radius" && !selection.some(hasCorners));
     // In der Kontextleiste steht nur, was zum ausgewählten Objekt passt.
     if (formatbar.contains(b)) (b.closest("label") ?? b).hidden = b.disabled;
@@ -1501,7 +1512,7 @@ formatbar.addEventListener("mousedown", (e) => {
 
 // Welches Feld eines Objekts die Farbe trägt.
 function colorKey(o) {
-  return { text: "color", icon: "color", shape: "fill", frame: "fill" }[o?.type] ?? null;
+  return { text: "color", icon: "color", shape: "fill", frame: "fill", formula: "color", connector: "color" }[o?.type] ?? null;
 }
 
 // Eine eigens gewählte Schrift gewinnt, sonst gilt die Schrift des Stils für die Rolle des Textes.
@@ -1524,7 +1535,7 @@ function fontStack(font) {
 }
 
 function defaultColor(o) {
-  if (o.type === "text" || o.type === "icon") return doc.theme.text;
+  if (["text", "icon", "formula", "connector"].includes(o.type)) return doc.theme.text;
   return o.type === "frame" ? doc.theme.background : doc.theme.accent;
 }
 
@@ -1871,6 +1882,7 @@ function addObject(kind, at = null) {
 function deleteSelected() {
   const ids = new Set(selection.filter((o) => o.id !== doc.path[0]).map((o) => o.id));
   if (!ids.size) return;
+  for (const c of connectors) if (ids.has(c.from) || ids.has(c.to)) ids.add(c.id);
   checkpoint();
   doc.objects = doc.objects.filter((o) => !ids.has(o.id));
   // Inhalt eines gelöschten Rahmens gehört danach wieder dorthin, wo er geometrisch liegt.
@@ -1900,7 +1912,7 @@ let clipboard = null;
 
 function copySelection() {
   if (!selection.length) return false;
-  const items = withContents(selection).filter((o) => !o.hidden);
+  const items = withConnectors(withContents(selection).filter((o) => !o.hidden));
   clipboard = { id: Date.now().toString(36), items: structuredClone(items), pastes: 0 };
   navigator.clipboard?.writeText(CLIP_MARK + clipboard.id).catch(() => {});
   return true;
@@ -1937,6 +1949,9 @@ function pasteObjects(source = clipboard, at = null) {
   // Kopierte Gruppen bekommen neue Gruppen-ids, damit sie nicht mit dem Original verbunden sind.
   const groups = new Map();
   for (const c of copies) if (c.group) c.group = groups.get(c.group) ?? groups.set(c.group, `g-${newId("x")}`).get(c.group);
+  // Pfeile hängen an den Kopien; fehlt ein Ende in der Kopie, fällt der Pfeil weg.
+  for (const c of copies) if (isConnector(c)) [c.from, c.to] = [ids.get(c.from), ids.get(c.to)];
+  copies.splice(0, copies.length, ...copies.filter((c) => !isConnector(c) || (c.from && c.to)));
   // Rahmen hinter alles andere, der Rest obendrauf; neue Rahmen kommen auch in den Pfad.
   const frames = copies.filter((c) => c.type === "frame");
   doc.objects.splice(1, 0, ...frames);
@@ -1954,7 +1969,7 @@ function selectionWasTop(o, source) {
 
 function duplicateSelection() {
   if (!selection.length) return;
-  const items = structuredClone(withContents(selection).filter((o) => !o.hidden));
+  const items = structuredClone(withConnectors(withContents(selection).filter((o) => !o.hidden)));
   pasteObjects({ items, pastes: 0 });
 }
 
@@ -2172,7 +2187,7 @@ viewport.addEventListener("pointermove", (e) => {
     const ly = dx * Math.sin(a) + dy * Math.cos(a);
     o.w = Math.max(minSize, gesture.w + lx);
     // Bilder behalten ihr Seitenverhältnis, andere Objekte nur mit gedrückter Umschalttaste.
-    const keepAspect = o.type === "image" ? !e.shiftKey : e.shiftKey;
+    const keepAspect = o.type === "image" || o.type === "formula" ? !e.shiftKey : e.shiftKey;
     o.h = keepAspect ? o.w * (gesture.h / gesture.w) : Math.max(minSize, gesture.h + ly);
     if (!e.altKey && !o.rot) snapResize(gesture, o, keepAspect);
     updateEl(o);
@@ -2234,7 +2249,7 @@ function snapMove(g, dx, dy) {
       w: Math.max(...g.items.map((it) => it.x + it.p.w)) - Math.min(...xs),
       h: Math.max(...g.items.map((it) => it.y + it.p.h)) - Math.min(...ys),
     };
-    const others = doc.objects.filter((o) => !o.hidden && !moving.has(o));
+    const others = doc.objects.filter((o) => !o.hidden && !moving.has(o) && !isConnector(o));
     g.snap = { box, others };
   }
   const { box, others } = g.snap;
@@ -2393,6 +2408,7 @@ viewport.addEventListener("dblclick", (e) => {
     startEditing(o);
     return;
   }
+  if (o?.type === "formula") return editFormula(o);
   const p = eventToWorld(e);
   const hit = doc.objects
     .filter((o) => o.type === "frame" && !o.hidden && inside({ x: p.x, y: p.y, w: 0, h: 0 }, o))
@@ -2541,6 +2557,7 @@ async function exportPptx(morph) {
       hasCorners,
       shapeSvg,
       iconSvg,
+      objectSvg,
     });
     await tauri.core.invoke("write_zip", { path: target, entries });
     await tauri.dialog.message(
@@ -2691,6 +2708,7 @@ function showExportMenu() {
       { label: "Als Vorlage speichern", run: saveAsTemplate },
       { label: "PowerPoint mit Morph-Übergängen …", run: () => exportPptx(true) },
       { label: "PowerPoint klassisch …", run: () => exportPptx(false) },
+      { label: "HTML-Datei (läuft in jedem Browser) …", run: exportHtml },
       "-",
       { label: "PowerPoint oder Offline-Prezi importieren …", run: openFile },
     ],
@@ -3577,6 +3595,7 @@ function setBlank(mode) {
 
 function setLaser(on) {
   laserOn = on;
+  if (on && inkMode) setInk(null);
   laserDot.hidden = !on;
   document.body.classList.toggle("laser", on);
 }
@@ -3591,6 +3610,8 @@ async function stopPresentation() {
   if (!presenting) return;
   setBlank(null);
   setLaser(false);
+  setInk(null);
+  clearInk();
   presenting = false;
   document.body.classList.remove("presenting", "show-controls");
   applyVisibility(pathIndex); // im Editor ist alles sichtbar
@@ -3699,6 +3720,9 @@ function objectMenu(at) {
     one?.source && { label: "Original bearbeiten", run: () => editSource(one) },
     one?.type === "image" && { label: one.source ? "Andere Originaldatei verknüpfen …" : "Originaldatei verknüpfen …", run: () => attachSource(one) },
     one?.type === "text" && { label: "Text bearbeiten", keys: "Doppelklick", run: () => startEditing(one) },
+    one?.type === "formula" && { label: "Formel bearbeiten …", keys: "Doppelklick", run: () => editFormula(one) },
+    connectables().length === 2 && { label: "Mit Pfeil verbinden", run: connectSelection },
+    ...(isConnector(one) ? connectorMenuItems() : []),
     "-",
     { label: "Als Pfadschritt anhängen", run: addSelectedToPath },
     selection.some((o) => o.type !== "frame") && { label: "Rahmen um Auswahl (in den Pfad)", run: frameSelection },
@@ -3720,6 +3744,7 @@ function canvasMenu(at, lockedHit) {
     "-",
     { label: "Text hier", run: () => addObject("text", at) },
     { label: "Rahmen hier", run: () => addObject("frame", at) },
+    { label: "Formel hier …", run: () => insertFormula(at) },
     { label: "Rahmen aufziehen", keys: "R", run: () => setDrawFrame(true) },
     { label: "Bild einfügen …", run: chooseImages },
     { label: "Verknüpfte Grafik einfügen … (z. B. Origin)", run: () => insertLinkedGraphic(at) },
@@ -3894,6 +3919,19 @@ document.addEventListener("keydown", (e) => {
         e.preventDefault();
         return setLaser(!laserOn);
       }
+      if (k === "p" || k === "m") {
+        e.preventDefault();
+        const mode = k === "p" ? "pen" : "marker";
+        return setInk(inkMode === mode ? null : mode);
+      }
+      if (k === "e") {
+        e.preventDefault();
+        return clearInk();
+      }
+      if (e.key === "Escape" && inkMode) {
+        e.preventDefault();
+        return setInk(null);
+      }
     }
   }
   // Pfeiltasten verschieben die Auswahl (1 px, mit Umschalt 10 px auf dem Bildschirm); ohne Auswahl blättern sie im Pfad.
@@ -3962,6 +4000,12 @@ on("btn-frame-around", frameSelection);
 on("btn-palette", openPalette);
 on("btn-minimap", toggleMinimap);
 on("btn-redo", redo);
+on("btn-add-formula", () => insertFormula());
+on("btn-connect", connectSelection);
+document.getElementById("btn-conn-style").addEventListener("pointerdown", (e) => e.stopPropagation());
+on("btn-conn-style", showConnectorMenu);
+on("pc-pen", () => setInk(inkMode === "pen" ? null : "pen"));
+on("pc-marker", () => setInk(inkMode === "marker" ? null : "marker"));
 
 // Vor dem Schließen nachfragen, wenn noch etwas ungespeichert ist.
 appWindow?.onCloseRequested(async (event) => {
@@ -3982,6 +4026,7 @@ new ResizeObserver(() => {
   // Beim Präsentieren bleibt der aktuelle Rahmen eingepasst, auch wenn sich die Fenstergröße ändert.
   if (presenting && !offPath && !camera.anim) camera.set(stepCamera(pathIndex));
   else render();
+  if (!inkCanvas.hidden) sizeInk();
 }).observe(viewport);
 
 // ---------- Bild zuschneiden ----------
@@ -4253,6 +4298,10 @@ async function thumbnail(step = null, W = 320, H = 180) {
         ctx.fillStyle = o.fill;
         ctx.fillRect(-w / 2, -h / 2, w, h);
       }
+    } else if (o.type === "formula" || isConnector(o)) {
+      const svg = objectSvg(o);
+      const img = svg && (await loadImage(`data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg.replace("<svg ", '<svg xmlns="http://www.w3.org/2000/svg" '))}`).catch(() => null));
+      if (img) ctx.drawImage(img, -w / 2, -h / 2, w, h);
     } else if (o.type === "text" && o.size * k >= 1.5) {
       // Zeile für Zeile, formatierte Abschnitte (o.spans) mit eigener Fettung, Kursivschrift und Farbe.
       const base = { b: textWeight(o) >= 600, i: textItalic(o), c: o.color || doc.theme.text };
@@ -4642,6 +4691,9 @@ function commands() {
     { label: "PDF exportieren …", run: printDeck },
     { label: "PowerPoint exportieren (Morph) …", run: () => exportPptx(true) },
     { label: "PowerPoint exportieren (klassisch) …", run: () => exportPptx(false) },
+    { label: "Als HTML-Datei exportieren (läuft in jedem Browser) …", run: exportHtml },
+    { label: "Formel einfügen (LaTeX) …", run: () => insertFormula() },
+    { label: "Verbinden: Pfeil zwischen zwei Objekten", run: connectSelection },
     { label: "Präsentieren", keys: "F5", run: () => startPresentation(false) },
     { label: "Ab aktuellem Schritt präsentieren", keys: "Umschalt+F5", run: () => startPresentation(true) },
     { label: "Text einfügen", run: () => addObject("text") },
@@ -4692,6 +4744,8 @@ const EXTRA_KEYS = [
   ["Strg+B / Strg+I", "Fett / kursiv"],
   ["Strg+K", "Befehlssuche"],
   ["Beim Präsentieren: B, W, L", "Schwarz, weiß, Laserpointer"],
+  ["Beim Präsentieren: P, M, E", "Stift, Textmarker, Zeichnungen wegwischen"],
+  ["Doppelklick auf Formel", "Formel bearbeiten"],
 ];
 
 function overlay(cls) {
@@ -4840,6 +4894,17 @@ function drawMinimapObjects() {
   ctx.fillStyle = doc.theme.background;
   ctx.fillRect(0, 0, W, H);
   for (const o of shown) {
+    if (isConnector(o)) {
+      const e = connectorEnds(o);
+      if (!e) continue;
+      ctx.strokeStyle = o.color || doc.theme.text;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(ox + e.a.x * k, oy + e.a.y * k);
+      ctx.lineTo(ox + e.b.x * k, oy + e.b.y * k);
+      ctx.stroke();
+      continue;
+    }
     const r = [ox + o.x * k, oy + o.y * k, Math.max(1, o.w * k), Math.max(1, o.h * k)];
     if (o.type === "frame") {
       ctx.strokeStyle = doc.theme.accent2;
@@ -4899,6 +4964,595 @@ function showTour(i) {
   card.querySelector(".tour-skip").addEventListener("click", () => showTour(TOUR.length));
   viewport.append(card);
 }
+
+// ---------- Verbinder-Pfeile ----------
+// { type: "connector", from, to, color, width, head: "end" | "start" | "both" | "none", dash }
+// Lage und Größe (x, y, w, h) folgen immer aus den beiden Objekten: updateEl rechnet sie bei jeder Änderung neu,
+// so lösen Verschieben, Ausrichten oder Rückgängig den Pfeil nie von seinen Enden.
+
+let connectors = []; // alle Verbinder des Dokuments, neu gesammelt in buildWorld
+
+const isConnector = (o) => o?.type === "connector";
+
+// Anfangs- und Endpunkt: auf der Linie zwischen den Mitten, am Rand beider Objekte (Ellipsen rund), mit kleinem Abstand.
+function connectorEnds(o) {
+  const a = byId.get(o.from);
+  const b = byId.get(o.to);
+  if (!a || !b) return null;
+  const ca = { x: a.x + a.w / 2, y: a.y + a.h / 2 };
+  const cb = { x: b.x + b.w / 2, y: b.y + b.h / 2 };
+  const len = Math.hypot(cb.x - ca.x, cb.y - ca.y);
+  if (len < 1e-6) return null;
+  const ux = (cb.x - ca.x) / len;
+  const uy = (cb.y - ca.y) / len;
+  const reach = (p) => {
+    const hw = p.w / 2;
+    const hh = p.h / 2;
+    if (p.type === "shape" && p.shape === "ellipse") return 1 / Math.hypot(ux / hw, uy / hh);
+    return Math.min(Math.abs(ux) > 1e-9 ? hw / Math.abs(ux) : Infinity, Math.abs(uy) > 1e-9 ? hh / Math.abs(uy) : Infinity);
+  };
+  const gap = o.width * 2;
+  const t0 = reach(a) + gap;
+  const t1 = len - reach(b) - gap;
+  if (t1 - t0 < o.width * 3) return null; // die Objekte berühren oder überlappen sich
+  return { a: { x: ca.x + ux * t0, y: ca.y + uy * t0 }, b: { x: ca.x + ux * t1, y: ca.y + uy * t1 } };
+}
+
+// SVG des Pfeils in den Koordinaten seines Kastens (o.x, o.y, o.w, o.h). Ohne width/height: die Größe gibt
+// der Kasten bzw. der Aufrufer vor (Vorschaubild, PowerPoint).
+function connectorSvg(o, ends, color) {
+  const f = (v) => v.toFixed(2);
+  const a = { x: ends.a.x - o.x, y: ends.a.y - o.y };
+  const b = { x: ends.b.x - o.x, y: ends.b.y - o.y };
+  const len = Math.hypot(b.x - a.x, b.y - a.y);
+  const ux = (b.x - a.x) / len;
+  const uy = (b.y - a.y) / len;
+  const sw = o.width;
+  const L = Math.min(sw * 4.5, len / 2.5);
+  const W = L * 0.6;
+  const head = o.head ?? "end";
+  const tip = (p, dir) => {
+    const bx = p.x - ux * dir * L;
+    const by = p.y - uy * dir * L;
+    return `<polygon points="${f(p.x)},${f(p.y)} ${f(bx - uy * W)},${f(by + ux * W)} ${f(bx + uy * W)},${f(by - ux * W)}" fill="${color}"/>`;
+  };
+  const s = head === "start" || head === "both" ? L * 0.8 : 0;
+  const e = head === "end" || head === "both" ? L * 0.8 : 0;
+  const d = `M${f(a.x + ux * s)},${f(a.y + uy * s)} L${f(b.x - ux * e)},${f(b.y - uy * e)}`;
+  const dash = o.dash ? ` stroke-dasharray="${f(sw * 3)} ${f(sw * 2.2)}"` : "";
+  return (
+    `<svg viewBox="0 0 ${f(o.w)} ${f(o.h)}" preserveAspectRatio="none">` +
+    `<path class="conn-hit" d="M${f(a.x)},${f(a.y)} L${f(b.x)},${f(b.y)}"/>` +
+    `<path d="${d}" fill="none" stroke="${color}" stroke-width="${f(sw)}" stroke-linecap="${o.dash ? "butt" : "round"}"${dash}/>` +
+    (head === "end" || head === "both" ? tip(b, 1) : "") +
+    (head === "start" || head === "both" ? tip(a, -1) : "") +
+    "</svg>"
+  );
+}
+
+// Lage aus den Enden berechnen und zeichnen; ohne gültige Enden (Objekt gelöscht, überlappend) unsichtbar.
+function updateConnector(o, el) {
+  const ends = connectorEnds(o);
+  el.classList.toggle("selected", selection.includes(o));
+  if (!ends) {
+    el.style.display = "none";
+    o.w = o.h = 0;
+    return;
+  }
+  const pad = o.width * 4;
+  o.x = Math.min(ends.a.x, ends.b.x) - pad;
+  o.y = Math.min(ends.a.y, ends.b.y) - pad;
+  o.w = Math.abs(ends.a.x - ends.b.x) + 2 * pad;
+  o.h = Math.abs(ends.a.y - ends.b.y) + 2 * pad;
+  Object.assign(el.style, { display: "", left: `${o.x}px`, top: `${o.y}px`, width: `${o.w}px`, height: `${o.h}px`, color: o.color || doc.theme.text });
+  el.style.setProperty("--alpha", o.opacity ?? 1);
+  el.innerHTML = connectorSvg(o, ends, "currentColor");
+}
+
+// Nach einer Änderung an einem Objekt die daran hängenden Pfeile nachziehen.
+function updateAttached(o) {
+  for (const c of connectors) {
+    if (c.from !== o.id && c.to !== o.id) continue;
+    const el = elOf(c);
+    if (el) updateConnector(c, el);
+  }
+}
+
+// Pfeile, deren beide Enden in items liegen, kommen beim Kopieren und Duplizieren mit.
+function withConnectors(items) {
+  const ids = new Set(items.map((o) => o.id));
+  return [...items, ...connectors.filter((c) => !ids.has(c.id) && ids.has(c.from) && ids.has(c.to))];
+}
+
+const connectables = () => selection.filter((o) => !isConnector(o) && !o.hidden);
+
+// Pfeil zwischen den beiden ausgewählten Objekten, in der Reihenfolge der Auswahl. Er liegt unter beiden.
+function connectSelection() {
+  const pair = connectables();
+  if (pair.length !== 2) return showToast("Zum Verbinden genau zwei Objekte auswählen (Strg+Klick auf das zweite).");
+  const [a, b] = pair;
+  if (connectors.some((c) => (c.from === a.id && c.to === b.id) || (c.from === b.id && c.to === a.id))) return showToast("Die beiden sind schon verbunden.");
+  checkpoint();
+  const c = { id: newId("c"), type: "connector", from: a.id, to: b.id, color: doc.theme.text, width: 3 / zoom(), head: "end", x: 0, y: 0, w: 0, h: 0 };
+  const idx = pair.map((o) => doc.objects.indexOf(o));
+  const plain = pair.filter((o) => o.type !== "frame").map((o) => doc.objects.indexOf(o));
+  doc.objects.splice(plain.length ? Math.min(...plain) : Math.max(...idx) + 1, 0, c);
+  buildWorld();
+  setSelection([c]);
+}
+
+function connectorMenuItems() {
+  const set = (change) => () => format(change, isConnector);
+  return [
+    {
+      label: "Pfeilspitzen",
+      sub: [
+        { label: "Am Ende", run: set((o) => (o.head = "end")) },
+        { label: "Am Anfang", run: set((o) => (o.head = "start")) },
+        { label: "An beiden Enden", run: set((o) => (o.head = "both")) },
+        { label: "Keine (nur Linie)", run: set((o) => (o.head = "none")) },
+      ],
+    },
+    {
+      label: "Linienstärke",
+      sub: [
+        { label: "Dünner", run: set((o) => (o.width /= 1.4)) },
+        { label: "Dicker", run: set((o) => (o.width *= 1.4)) },
+      ],
+    },
+    { label: selection.some((o) => isConnector(o) && o.dash) ? "Durchgezogen" : "Gestrichelt", run: set((o) => (o.dash = !o.dash || undefined)) },
+    { label: "Richtung umkehren", run: set((o) => ([o.from, o.to] = [o.to, o.from])) },
+  ];
+}
+
+function showConnectorMenu() {
+  const b = document.getElementById("btn-conn-style").getBoundingClientRect();
+  buildMenu(connectorMenuItems(), ctxMenu);
+  ctxMenu.classList.add("open");
+  ctxMenu.style.left = `${Math.min(b.left, innerWidth - ctxMenu.offsetWidth - 4)}px`;
+  ctxMenu.style.top = `${b.bottom + 4}px`;
+}
+
+// Fertiges SVG eines Pfeils oder einer Formel mit echter Farbe (Vorschaubild, PowerPoint).
+function objectSvg(o) {
+  const color = toHex(o.color || doc.theme.text);
+  if (o.type === "formula") return o.svg.replace(/currentColor/g, color);
+  if (isConnector(o)) {
+    const ends = connectorEnds(o);
+    return ends ? connectorSvg(o, ends, color).replace(/<path class="conn-hit"[^>]*\/>/, "") : null;
+  }
+  return null;
+}
+
+// ---------- Formeln (LaTeX, gesetzt von MathJax) ----------
+// { type: "formula", tex, svg, color }: svg ist das fertige Bild aus MathJax (nur Pfade, keine Schriften) und wird
+// mitgespeichert. Anzeigen, PDF, PowerPoint und HTML-Export brauchen MathJax deshalb nicht; es lädt erst im Editor.
+
+let mathjaxReady = null;
+function loadMathJax() {
+  mathjaxReady ??= new Promise((resolve, reject) => {
+    window.MathJax = { startup: { typeset: false }, svg: { fontCache: "none" } };
+    const s = document.createElement("script");
+    s.src = "vendor/mathjax-tex-svg.js";
+    s.onload = () => window.MathJax.startup.promise.then(resolve, reject);
+    s.onerror = () => {
+      mathjaxReady = null;
+      reject(new Error("Formelsatz nicht gefunden"));
+    };
+    document.head.append(s);
+  });
+  return mathjaxReady;
+}
+
+function texToSvg(tex) {
+  const node = window.MathJax.tex2svg(tex, { display: true });
+  const err = node.querySelector("[data-mjx-error]");
+  const svg = node.querySelector("svg");
+  if (err || !svg) return { error: err?.getAttribute("data-mjx-error") || "Die Formel ist nicht lesbar." };
+  const [, , vw, vh] = svg.getAttribute("viewBox").split(/\s+/).map(Number);
+  for (const a of ["width", "height", "style", "xmlns", "xmlns:xlink", "role", "focusable", "aria-hidden"]) svg.removeAttribute(a);
+  return { svg: svg.outerHTML, vw, vh };
+}
+
+const FORMULA_CHIPS = [
+  ["Bruch", "\\frac{a}{b}"],
+  ["Wurzel", "\\sqrt{x}"],
+  ["Hoch, tief", "x_i^{2}"],
+  ["Summe", "\\sum_{i=1}^{n} i"],
+  ["Integral", "\\int_0^1 f(x)\\,dx"],
+  ["Grenzwert", "\\lim_{x \\to \\infty}"],
+  ["Matrix", "\\begin{pmatrix} a & b \\\\ c & d \\end{pmatrix}"],
+  ["Griechisch", "\\alpha \\beta \\pi \\Omega"],
+  ["Chemie", "\\ce{2H2 + O2 -> 2H2O}"],
+];
+
+// Dialog mit Eingabe, Bausteinen und Live-Vorschau; done(tex, { svg, vw, vh }) beim Übernehmen.
+function formulaEditor(tex, done) {
+  const box = overlay("formula-overlay");
+  box.innerHTML = `<div class="formula-dialog" role="dialog" aria-label="Formel">
+    <h2>Formel (LaTeX)</h2>
+    <textarea rows="3" spellcheck="false" aria-label="Formel in LaTeX"></textarea>
+    <div class="formula-chips"></div>
+    <div class="formula-preview" aria-live="polite">Formelsatz wird geladen …</div>
+    <div class="formula-buttons"><span class="note">Strg+Enter übernimmt, Esc bricht ab</span><button class="cancel">Abbrechen</button><button class="ok primary" disabled>Übernehmen</button></div>
+  </div>`;
+  const ta = box.querySelector("textarea");
+  const preview = box.querySelector(".formula-preview");
+  const ok = box.querySelector(".ok");
+  let result = null;
+  const update = () => {
+    if (!window.MathJax?.tex2svg) return;
+    result = texToSvg(ta.value.trim() || "\\square");
+    preview.classList.toggle("error", !!result.error);
+    if (result.error) preview.textContent = result.error;
+    else {
+      preview.innerHTML = result.svg;
+      preview.firstChild.style.height = `${Math.min(160, (result.vh / 1000) * 34)}px`;
+    }
+    ok.disabled = !!result.error;
+  };
+  for (const [label, snippet] of FORMULA_CHIPS) {
+    const b = Object.assign(document.createElement("button"), { textContent: label, title: snippet });
+    b.addEventListener("click", () => {
+      ta.setRangeText(snippet, ta.selectionStart, ta.selectionEnd, "end");
+      ta.focus();
+      update();
+    });
+    box.querySelector(".formula-chips").append(b);
+  }
+  ta.value = tex;
+  ta.addEventListener("input", update);
+  ta.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && e.ctrlKey) {
+      e.preventDefault();
+      ok.click();
+    }
+  });
+  box.querySelector(".cancel").addEventListener("click", () => box.remove());
+  ok.addEventListener("click", () => {
+    if (!result?.svg) return;
+    box.remove();
+    done(ta.value.trim(), result);
+  });
+  ta.focus();
+  ta.select();
+  loadMathJax().then(update, () => (preview.textContent = "Der Formelsatz (MathJax) konnte nicht geladen werden."));
+}
+
+function insertFormula(at = null) {
+  formulaEditor("E = mc^2", (tex, r) => {
+    checkpoint();
+    const em = camera.w * 0.045; // Leinwand-Einheiten pro Schriftgröße (1 em = 1000 im viewBox von MathJax)
+    const w = (r.vw / 1000) * em;
+    const h = (r.vh / 1000) * em;
+    const c = at ?? { x: camera.cx, y: camera.cy };
+    const o = { id: newId("m"), type: "formula", tex, svg: r.svg, x: c.x - w / 2, y: c.y - h / 2, w, h };
+    doc.objects.push(o);
+    buildWorld();
+    select(o);
+  });
+}
+
+// Bearbeiten behält die Schriftgröße und die Mitte.
+function editFormula(o) {
+  formulaEditor(o.tex, (tex, r) => {
+    if (tex === o.tex) return;
+    checkpoint();
+    const oldH = Number(o.svg.match(/viewBox="([^"]+)"/)?.[1].split(/\s+/)[3]) || r.vh;
+    const em = (o.h / oldH) * 1000;
+    const cx = o.x + o.w / 2;
+    const cy = o.y + o.h / 2;
+    Object.assign(o, { tex, svg: r.svg, w: (r.vw / 1000) * em, h: (r.vh / 1000) * em });
+    o.x = cx - o.w / 2;
+    o.y = cy - o.h / 2;
+    updateEl(o);
+    updateToolbar();
+  });
+}
+
+// ---------- Stift und Textmarker beim Präsentieren ----------
+// P: Stift, M: Textmarker, E: alles wegwischen. Gezeichnet wird bildschirmfest auf einer eigenen Fläche; beim
+// nächsten Schritt verschwindet es, weil die Kamera weiterfährt und die Striche sonst neben ihrem Ziel lägen.
+
+const INKS = { pen: { color: "#e53935", width: 4, alpha: 1 }, marker: { color: "#ffe600", width: 24, alpha: 0.4 } };
+const inkCanvas = Object.assign(document.createElement("canvas"), { className: "ink-layer", hidden: true });
+viewport.append(inkCanvas);
+let inkMode = null;
+let inkStrokes = [];
+let inkStroke = null;
+
+function setInk(mode) {
+  inkMode = mode;
+  if (mode) {
+    setLaser(false);
+    sizeInk();
+  }
+  inkCanvas.hidden = !mode && !inkStrokes.length;
+  inkCanvas.classList.toggle("active", !!mode);
+  document.getElementById("pc-pen").classList.toggle("on", mode === "pen");
+  document.getElementById("pc-marker").classList.toggle("on", mode === "marker");
+}
+
+function clearInk() {
+  inkStrokes = [];
+  inkStroke = null;
+  drawInk();
+  inkCanvas.hidden = !inkMode;
+}
+
+function sizeInk() {
+  const d = devicePixelRatio || 1;
+  const w = Math.round(viewport.clientWidth * d);
+  const h = Math.round(viewport.clientHeight * d);
+  if (inkCanvas.width === w && inkCanvas.height === h) return;
+  inkCanvas.width = w;
+  inkCanvas.height = h;
+  drawInk();
+}
+
+function drawInk() {
+  const d = devicePixelRatio || 1;
+  const ctx = inkCanvas.getContext("2d");
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.clearRect(0, 0, inkCanvas.width, inkCanvas.height);
+  ctx.setTransform(d, 0, 0, d, 0, 0);
+  ctx.lineCap = "round";
+  ctx.lineJoin = "round";
+  for (const s of inkStrokes) {
+    const ink = INKS[s.mode];
+    const p = s.pts;
+    ctx.globalAlpha = ink.alpha;
+    ctx.strokeStyle = ink.color;
+    ctx.lineWidth = ink.width;
+    ctx.beginPath();
+    ctx.moveTo(p[0].x, p[0].y);
+    // Geglättet: Bögen durch die Mitten zwischen den Messpunkten.
+    for (let i = 1; i < p.length - 1; i++) ctx.quadraticCurveTo(p[i].x, p[i].y, (p[i].x + p[i + 1].x) / 2, (p[i].y + p[i + 1].y) / 2);
+    const last = p.at(-1);
+    ctx.lineTo(last.x + (p.length === 1 ? 0.01 : 0), last.y);
+    ctx.stroke();
+  }
+  ctx.globalAlpha = 1;
+}
+
+const inkPoint = (e) => {
+  const r = inkCanvas.getBoundingClientRect();
+  return { x: e.clientX - r.left, y: e.clientY - r.top };
+};
+inkCanvas.addEventListener("pointerdown", (e) => {
+  if (!inkMode || e.button !== 0) return;
+  e.stopPropagation();
+  inkCanvas.setPointerCapture(e.pointerId);
+  inkStroke = { mode: inkMode, pts: [inkPoint(e)] };
+  inkStrokes.push(inkStroke);
+  drawInk();
+});
+inkCanvas.addEventListener("pointermove", (e) => {
+  if (!inkStroke) return;
+  inkStroke.pts.push(inkPoint(e));
+  drawInk();
+});
+for (const ev of ["pointerup", "pointercancel"]) inkCanvas.addEventListener(ev, () => (inkStroke = null));
+
+// ---------- Als HTML-Datei weitergeben ----------
+// Eine einzige Datei für jeden Browser, ohne Weitblick und ohne Internet: die gezeichnete Leinwand (eine Kopie wie
+// beim PDF), Bilder, Videos und Schriften als data:-Adressen, das Stylesheet und ein kleiner Abspieler mit derselben
+// Kamerafahrt (camera.js). Pfad, Übergänge und Einblendungen sind vorab ausgerechnet.
+
+async function exportHtml() {
+  if (isEditing()) document.activeElement.blur();
+  const base = (currentPath?.split(/[\\/]/).pop() ?? `${doc.title}.weitblick`).replace(/\.weitblick$/i, "");
+  let target = await tauri.dialog.save({ filters: [{ name: "Webseite", extensions: ["html"] }], defaultPath: `${base}.html` });
+  if (!target) return;
+  if (!/\.html?$/i.test(target)) target += ".html";
+  try {
+    document.body.classList.add("busy");
+    await tauri.core.invoke("write_text", { path: target, text: await buildHtml(base) });
+    await tauri.dialog.message("Gespeichert. Die Datei läuft in jedem Browser, auch ohne Weitblick und ohne Internet.", { title: "HTML-Export", kind: "info" });
+  } catch (err) {
+    await tauri.dialog.message(String(err?.message ?? err), { title: "HTML-Export fehlgeschlagen", kind: "error" });
+  } finally {
+    document.body.classList.remove("busy");
+  }
+}
+
+const escapeHtml = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+
+async function dataUrlOf(blob) {
+  return `data:${blob.type || "application/octet-stream"};base64,${await blobToBase64(blob)}`;
+}
+
+async function buildHtml(title) {
+  // Kopie der Leinwand ohne Auswahl, Anfasser und Pfadnummern.
+  const w = world.cloneNode(true);
+  w.removeAttribute("style");
+  w.classList.remove("flying", "group-mode");
+  w.querySelectorAll(".handle, .rot-handle, .path-badge, .group-box").forEach((el) => el.remove());
+  for (const el of w.querySelectorAll(".obj")) {
+    el.classList.remove("selected", "frame-member", "anim-hidden", "zoom-hidden");
+    el.removeAttribute("contenteditable");
+    el.querySelector("video")?.removeAttribute("controls");
+  }
+  const bg = bgLayer.cloneNode(false);
+  bg.style.transform = "";
+  const motion = motionLayer.cloneNode(true);
+  motion.classList.remove("paused");
+  let body = bg.outerHTML + motion.outerHTML + w.outerHTML;
+  // Blob-Adressen der Medien durch data:-Adressen ersetzen (nur was gebraucht wird).
+  for (const name of usedMediaNames()) {
+    const m = media.get(name);
+    if (body.includes(m.url)) body = body.split(m.url).join(await dataUrlOf(m.blob));
+  }
+  let css = await (await fetch("styles.css")).text();
+  for (const asset of new Set(css.match(/assets\/[\w.-]+/g) ?? [])) {
+    const blob = await (await fetch(asset)).blob().catch(() => null);
+    if (blob) css = css.split(asset).join(await dataUrlOf(blob));
+  }
+  for (const fam of doc.fonts ?? []) {
+    for (const face of fam.faces) {
+      const m = media.get(face.src);
+      if (!m) continue;
+      css += `\n@font-face{font-family:"${fam.family.replace(/"/g, "")}";src:url(${await dataUrlOf(m.blob)});font-weight:${face.weight ?? "normal"};font-style:${face.style ?? "normal"};${face.range ? `unicode-range:${face.range};` : ""}}`;
+    }
+  }
+  const aspect = aspectRatio();
+  const ov = byId.get(doc.path[0]);
+  const data = {
+    parallax: !!(doc.background?.parallax && doc.background.src),
+    overview: ov && { x: ov.x, y: ov.y, w: ov.w, h: ov.h },
+    steps: doc.path.map((_, i) => {
+      const f = stepRect(i);
+      const cam = stepCamera(i);
+      const fade = {};
+      for (const o of doc.objects) if (o.cover || o.inside) fade[o.id] = Math.round(zoomFade(o, cam, aspect) * 100) / 100;
+      const target = byId.get(doc.path[i]);
+      return {
+        r: f ? [f.x, f.y, f.w, f.h, f.rot ?? 0] : null,
+        t: noteHolder(i)?.transition ?? "",
+        hide: [...hiddenAt(i)],
+        fade,
+        video: target?.type === "video" ? target.id : null,
+      };
+    }),
+  };
+  const cameraJs = (await (await fetch("camera.js")).text()).replace(/^export /gm, "");
+  const json = JSON.stringify(data).replace(/</g, "\\u003c");
+  return `<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="generator" content="Weitblick">
+<title>${escapeHtml(title)}</title>
+<style>${css.replace(/<\/style/gi, "<\\/style")}
+html, body { background: var(--bg); }
+body { display: block; }
+.viewport { position: fixed; inset: 0; cursor: default; }
+body.presenting .obj:not(.hidden-frame) { cursor: default; }
+.obj.video video { pointer-events: auto; }
+.wb-hud { position: fixed; right: 14px; bottom: 12px; display: flex; gap: 6px; align-items: center; font: 13px/1 "Segoe UI", system-ui, sans-serif; color: #fff; opacity: 0; transition: opacity .3s; }
+body.show-hud .wb-hud { opacity: 1; }
+.wb-hud button { border: 0; border-radius: 6px; width: 30px; height: 30px; background: rgba(20, 21, 26, .7); color: #fff; font-size: 16px; cursor: pointer; }
+.wb-hud span { padding: 8px 10px; border-radius: 6px; background: rgba(20, 21, 26, .7); font-variant-numeric: tabular-nums; }
+.wb-bar { position: fixed; left: 0; bottom: 0; height: 3px; background: #f28c38; transition: width .4s; }
+.wb-hint { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); padding: 10px 16px; border-radius: 8px; background: rgba(20, 21, 26, .8); color: #fff; font: 14px/1.3 "Segoe UI", system-ui, sans-serif; transition: opacity .6s; pointer-events: none; }
+.wb-blank { position: fixed; inset: 0; background: #000; display: none; }
+</style>
+</head>
+<body class="presenting" style="--bg: ${escapeHtml(doc.theme.background)}">
+<div id="viewport" class="viewport${viewport.classList.contains("has-bg-image") ? " has-bg-image" : ""}">${body}</div>
+<div class="wb-bar"></div>
+<div class="wb-hud"><button data-go="-1" title="Zurück (←)">‹</button><span></span><button data-go="1" title="Weiter (→)">›</button><button data-go="full" title="Vollbild (F)">⛶</button></div>
+<div class="wb-hint">Weiter mit → , Leertaste oder Klick · F: Vollbild</div>
+<div class="wb-blank"></div>
+<script type="application/json" id="wb-data">${json}</script>
+<script>
+${cameraJs}
+${HTML_PLAYER}
+</script>
+</body>
+</html>
+`;
+}
+
+// Der Abspieler der HTML-Datei (läuft ohne Weitblick, nur mit camera.js davor).
+const HTML_PLAYER = String.raw`(() => {
+  const D = JSON.parse(document.getElementById("wb-data").textContent);
+  const vp = document.getElementById("viewport");
+  const world = vp.querySelector(".world");
+  const bg = vp.querySelector(".bg-layer");
+  const motion = vp.querySelector(".motion-layer");
+  const hud = document.querySelector(".wb-hud span");
+  const bar = document.querySelector(".wb-bar");
+  const blank = document.querySelector(".wb-blank");
+  const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+  const byId = (id) => world.querySelector('[data-id="' + CSS.escape(id) + '"]');
+  const render = () => {
+    const W = vp.clientWidth, H = vp.clientHeight, z = W / camera.w;
+    world.style.transform = "translate(" + W / 2 + "px, " + H / 2 + "px) rotate(" + -camera.rot + "deg) scale(" + z + ") translate(" + -camera.cx + "px, " + -camera.cy + "px)";
+    if (!camera.anim) world.style.setProperty("--inv", 1 / z);
+    if (motion) motion.classList.toggle("paused", !!camera.anim);
+    const ov = D.overview;
+    if (D.parallax && ov && bg) {
+      const dx = clamp((camera.cx - (ov.x + ov.w / 2)) / ov.w, -0.5, 0.5) * W * 0.2;
+      const dy = clamp((camera.cy - (ov.y + ov.h / 2)) / ov.h, -0.5, 0.5) * H * 0.2;
+      bg.style.transform = "translate(" + -dx + "px, " + -dy + "px) scale(" + clamp(1 + 0.08 * Math.log2(ov.w / camera.w), 1, 1.3) + ")";
+    }
+  };
+  const camera = new Camera(render);
+  const stateOf = (i) => {
+    let k = i;
+    while (k > 0 && !D.steps[k].r) k--;
+    const r = D.steps[k].r;
+    if (!r) return camera.state;
+    return Object.assign(fitRect({ x: r[0], y: r[1], w: r[2], h: r[3] }, vp.clientWidth, vp.clientHeight), { rot: r[4] });
+  };
+  let at = 0;
+  let fadeTimer = 0;
+  const go = (i, instant) => {
+    if (!D.steps.length) return;
+    at = clamp(i, 0, D.steps.length - 1);
+    const s = D.steps[at];
+    const hide = new Set(s.hide);
+    for (const el of world.children) {
+      el.classList.toggle("anim-hidden", hide.has(el.dataset.id));
+      const f = s.fade[el.dataset.id];
+      if (f !== undefined) { el.style.setProperty("--zoomfade", f); el.classList.toggle("zoom-hidden", f === 0); }
+    }
+    for (const v of world.querySelectorAll("video")) {
+      if (v.closest(".obj").dataset.id === s.video) v.play().catch(() => {});
+      else v.pause();
+    }
+    hud.textContent = at + 1 + " / " + D.steps.length;
+    bar.style.width = (at / Math.max(1, D.steps.length - 1)) * 100 + "%";
+    clearTimeout(fadeTimer);
+    world.style.opacity = "";
+    const target = stateOf(at);
+    if (instant || s.t === "cut") { camera.stop(); camera.set(target); }
+    else if (s.t === "fade") {
+      camera.stop();
+      world.style.transition = "opacity 250ms";
+      world.style.opacity = "0";
+      fadeTimer = setTimeout(() => { camera.set(target); world.style.opacity = ""; }, 250);
+    } else camera.flyTo(target);
+  };
+  const full = () => (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => {});
+  document.addEventListener("keydown", (e) => {
+    if (e.ctrlKey || e.altKey || e.metaKey) return;
+    if (blank.style.display === "block") { blank.style.display = ""; e.preventDefault(); return; }
+    const k = e.key;
+    if (["ArrowRight", "ArrowDown", "PageDown", " ", "Enter"].includes(k)) go(at + 1);
+    else if (["ArrowLeft", "ArrowUp", "PageUp", "Backspace"].includes(k)) go(at - 1);
+    else if (k === "Home") go(0);
+    else if (k === "End") go(D.steps.length - 1);
+    else if (k === "f" || k === "F") full();
+    else if (k === "b" || k === "B" || k === ".") blank.style.display = "block";
+    else return;
+    e.preventDefault();
+  });
+  // Klick oder Wischen: rechts bzw. nach links gewischt weiter, im linken Viertel bzw. nach rechts gewischt zurück.
+  let down = null;
+  vp.addEventListener("pointerdown", (e) => { down = e.target.closest("video") ? null : { x: e.clientX, y: e.clientY }; });
+  vp.addEventListener("pointerup", (e) => {
+    if (!down) return;
+    const dx = e.clientX - down.x;
+    down = null;
+    if (Math.abs(dx) > 50) go(at + (dx < 0 ? 1 : -1));
+    else go(at + (e.clientX < vp.clientWidth / 4 ? -1 : 1));
+  });
+  for (const b of document.querySelectorAll(".wb-hud button"))
+    b.addEventListener("click", () => (b.dataset.go === "full" ? full() : go(at + Number(b.dataset.go))));
+  let hudTimer = 0;
+  document.addEventListener("pointermove", () => {
+    document.body.classList.add("show-hud");
+    clearTimeout(hudTimer);
+    hudTimer = setTimeout(() => document.body.classList.remove("show-hud"), 2000);
+  });
+  addEventListener("resize", () => { if (!camera.anim) camera.set(stateOf(at)); });
+  setTimeout(() => (document.querySelector(".wb-hint").style.opacity = "0"), 4000);
+  go(0, true);
+})();`;
+
 
 // ---------- Start ----------
 
