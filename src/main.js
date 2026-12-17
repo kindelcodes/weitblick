@@ -2435,7 +2435,7 @@ const FILTERS = [{ name: "Weitblick-Präsentation", extensions: ["weitblick"] }]
 const tauri = window.__TAURI__;
 
 function showFileName() {
-  const name = currentPath ? currentPath.split(/[\\/]/).pop() : "nicht gespeichert";
+  const name = currentPath ? currentPath.split(/[\\/]/).pop() : trUi("nicht gespeichert");
   const dirty = savedSnapshot !== null && isDirty() ? " •" : "";
   document.getElementById("doc-title").textContent = `${doc.title} · ${name}${dirty}`;
 }
@@ -4520,6 +4520,7 @@ startEl.addEventListener("keydown", (e) => {
 startEl.querySelector(".start-actions").addEventListener("click", async (e) => {
   const what = e.target.closest("button")?.dataset.start;
   if (!what) return;
+  if (what === "lang") return toggleLanguage();
   hideStart();
   if (what === "new") await newDocument();
   if (what === "open") await openFile();
@@ -4749,6 +4750,7 @@ function commands() {
     { label: "Seitenleiste an/aus", run: toggleSidebar },
     { label: "Tastenkürzel anzeigen", keys: "?", run: showShortcuts },
     { label: "Einführung zeigen", run: () => showTour(0) },
+    { label: window.weitblickI18n?.lang === "en" ? "Sprache: Deutsch" : "Language: English", run: toggleLanguage },
     ...(arrangeUnits().length > 1 ? arrangeMenuItems() : []).filter((c) => c.run).map((c) => ({ ...c, label: `Ausrichten: ${c.label}` })),
     ...SHAPES.map((s) => ({ label: `Form: ${s.label}`, run: () => addObject(s.id) })),
     ...DIAGRAMS.map((d) => ({ label: `Diagramm: ${d.label}`, run: () => insertDiagram(d.id) })),
@@ -5450,7 +5452,7 @@ async function buildHtml(title) {
   const cameraJs = (await (await fetch("camera.js")).text()).replace(/^export /gm, "");
   const json = JSON.stringify(data).replace(/</g, "\\u003c");
   return `<!DOCTYPE html>
-<html lang="de">
+<html lang="${window.weitblickI18n?.lang ?? "de"}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -5475,8 +5477,8 @@ body.presenting .viewport .obj.has-link { cursor: pointer; }
 <body class="presenting" style="--bg: ${escapeHtml(doc.theme.background)}">
 <div id="viewport" class="viewport${viewport.classList.contains("has-bg-image") ? " has-bg-image" : ""}">${body}</div>
 <div class="wb-bar"></div>
-<div class="wb-hud"><button data-go="-1" title="Zurück (←)">‹</button><span></span><button data-go="1" title="Weiter (→)">›</button><button data-go="full" title="Vollbild (F)">⛶</button></div>
-<div class="wb-hint">Weiter mit → , Leertaste oder Klick · F: Vollbild</div>
+<div class="wb-hud"><button data-go="-1" title="${trUi("Zurück (←)")}">‹</button><span></span><button data-go="1" title="${trUi("Weiter (→)")}">›</button><button data-go="full" title="${trUi("Vollbild (F)")}">⛶</button></div>
+<div class="wb-hint">${trUi("Weiter mit → , Leertaste oder Klick · F: Vollbild")}</div>
 <div class="wb-blank"></div>
 <script type="application/json" id="wb-data">${json}</script>
 <script>
@@ -6086,6 +6088,16 @@ function dataMenuItems(at = null) {
     { label: "QR-Code …", run: () => insertQr(at) },
     { label: "Formel (LaTeX) …", run: () => insertFormula(at) },
   ];
+}
+
+// ---------- Sprache (i18n.js übersetzt die Oberfläche beim Anzeigen) ----------
+
+const trUi = (s) => window.weitblickI18n?.tr(s) ?? s;
+
+function toggleLanguage() {
+  window.weitblickI18n?.set(window.weitblickI18n.lang === "en" ? "de" : "en");
+  updateToolbar();
+  showFileName();
 }
 
 // ---------- Start ----------

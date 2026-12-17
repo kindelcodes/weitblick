@@ -104,6 +104,7 @@ ein Tag `v…` legt zusätzlich einen Release-Entwurf an.
 | Links zwischen Rahmen | Rechtsklick auf ein Objekt → „Link zu Rahmen“: beim Präsentieren springt ein Klick darauf zu diesem Rahmen. Für Menüs, Quiz oder „Wähle dein Thema“; funktioniert auch in der HTML-Datei |
 | Selbstlauf (Kiosk) | ▾ neben „Präsentieren“ → „Automatisch weiter“ alle 5 bis 60 Sekunden, auf Wunsch als Endlosschleife. Wird mit der Präsentation gespeichert und gilt auch in der HTML-Datei |
 | Probedurchlauf | ▾ neben „Präsentieren“ → „Probedurchlauf mit Zeitmessung“: nach dem Beenden zeigt Weitblick die Zeit pro Schritt und markiert den längsten |
+| English interface | Startseite → „🌐 English / Deutsch“ oder Strg+K → „Language: English“. Übersetzt wird die Oberfläche, nicht der Inhalt der Präsentation. Ohne Einstellung richtet sich die Sprache nach dem System |
 | Präsentation beenden | Esc |
 
 ## Dateiformat `.weitblick`
